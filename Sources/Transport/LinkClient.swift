@@ -12,8 +12,14 @@ public final class LinkClient: @unchecked Sendable {
 
     public var onControl: (@Sendable (ControlMessage) -> Void)?
     public var onAudio: (@Sendable (Data) -> Void)?
-    /// Called with the leader's host when connected, nil when disconnected.
-    public var onLeaderHost: (@Sendable (String?) -> Void)?
+    /// Called with the leader's address and the interface the link runs on when connected, nil when disconnected.
+    public var onLeader: (@Sendable (LeaderPath?) -> Void)?
+
+    public struct LeaderPath: Sendable {
+        public var host: NWEndpoint.Host
+        /// Wi-Fi, Ethernet, or `awdl0` when the Macs talk directly over peer-to-peer Wi-Fi.
+        public var interface: NWInterface?
+    }
     public var onStateChange: (@Sendable (State) -> Void)?
 
     private let queue = DispatchQueue(label: "syncspeaker.link.client", qos: .userInteractive)
@@ -64,7 +70,10 @@ public final class LinkClient: @unchecked Sendable {
 
     private func browse() {
         state = .searching
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: SyncConstants.bonjourType, domain: nil), using: .tcp)
+        // Peer-to-peer browsing also finds the leader over AWDL, on networks that block device-to-device traffic.
+        let params = NWParameters.tcp
+        params.includePeerToPeer = true
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: SyncConstants.bonjourType, domain: nil), using: params)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self, self.link == nil else { return }
             let leader = results.first { result in
@@ -90,8 +99,10 @@ public final class LinkClient: @unchecked Sendable {
             switch event {
             case .ready:
                 link.send(.hello(self.hello))
-                self.state = .connected(label)
-                self.onLeaderHost?(link.remoteHost.map(Self.hostString))
+                // AWDL means the Macs are talking directly, not through the router.
+                let direct = link.interface?.name.hasPrefix("awdl") == true
+                self.state = .connected(direct ? "\(label) (direct Wi-Fi)" : label)
+                self.onLeader?(link.remoteHost.map { LeaderPath(host: $0, interface: link.interface) })
             case .control(let message):
                 self.onControl?(message)
             case .audio(let data):
@@ -100,7 +111,7 @@ public final class LinkClient: @unchecked Sendable {
                 self.queue.async {
                     guard self.link === link else { return }
                     self.link = nil
-                    self.onLeaderHost?(nil)
+                    self.onLeader?(nil)
                     self.state = .searching
                     self.queue.asyncAfter(deadline: .now() + 2) { self.connectNext() }
                 }
@@ -108,14 +119,5 @@ public final class LinkClient: @unchecked Sendable {
         }
         self.link = link
         link.start()
-    }
-
-    static func hostString(_ host: NWEndpoint.Host) -> String {
-        switch host {
-        case .name(let name, _): name
-        case .ipv4(let address): "\(address)"
-        case .ipv6(let address): "\(address)"
-        @unknown default: "\(host)"
-        }
     }
 }

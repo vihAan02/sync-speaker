@@ -70,6 +70,11 @@ public final class LinkConnection: @unchecked Sendable {
         return nil
     }
 
+    /// The interface carrying the connection, once connected (`awdl0` for peer-to-peer Wi-Fi).
+    public var interface: NWInterface? {
+        connection.currentPath?.availableInterfaces.first
+    }
+
     public func send(_ message: ControlMessage) {
         guard let frame = try? LinkFrame.encodeControl(message) else { return }
         write(frame)

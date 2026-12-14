@@ -1,69 +1,87 @@
 import ClockSync
 import Foundation
+import Network
 import SyncProtocol
 
-/// Leader: answers clock pings on a dedicated thread with blocking BSD sockets (lowest stamping latency).
+/// UDP parameters for clock pings. Peer-to-peer lets them run over AWDL, the direct Mac-to-Mac Wi-Fi
+/// link AirDrop uses, so sync still works on networks that keep devices from reaching each other.
+enum ClockTransport {
+    static func parameters() -> NWParameters {
+        let params = NWParameters.udp
+        params.serviceClass = .interactiveVoice
+        params.includePeerToPeer = true
+        return params
+    }
+}
+
+/// Leader: answers clock pings. Each follower's pings arrive on their own UDP flow.
 public final class ClockServer: @unchecked Sendable {
-    private var thread: Thread?
+    private let queue = DispatchQueue(label: "syncspeaker.clock.server", qos: .userInteractive)
+    private var listener: NWListener?
+    private var sweep: DispatchSourceTimer?
+    /// Open flows and when each last carried a ping; touched only on `queue`.
+    private var flows: [ObjectIdentifier: (connection: NWConnection, lastNs: Int64)] = [:]
 
     public init() {}
 
     public func start(port: UInt16 = SyncConstants.clockPort) throws {
-        let fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP)
-        guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        var off: Int32 = 0
-        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, socklen_t(MemoryLayout<Int32>.size)) // accept IPv4 too
-        var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
-        var addr = sockaddr_in6()
-        addr.sin6_family = sa_family_t(AF_INET6)
-        addr.sin6_port = port.bigEndian
-        addr.sin6_addr = in6addr_any
-        let bound = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size)) }
-        }
-        guard bound == 0 else {
-            close(fd)
-            throw POSIXError(.init(rawValue: errno) ?? .EADDRINUSE)
-        }
-        // Wake up periodically so cancellation is noticed; the thread owns and closes the socket.
-        var wake = timeval(tv_sec: 0, tv_usec: 250_000)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wake, socklen_t(MemoryLayout<timeval>.size))
-        let thread = Thread {
-            defer { close(fd) }
-            var buffer = [UInt8](repeating: 0, count: 128)
-            var from = sockaddr_storage()
-            while !Thread.current.isCancelled {
-                var fromLen = socklen_t(MemoryLayout<sockaddr_storage>.size)
-                let n = buffer.withUnsafeMutableBytes { raw in
-                    withUnsafeMutablePointer(to: &from) {
-                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(fd, raw.baseAddress, raw.count, 0, $0, &fromLen) }
-                    }
-                }
-                let t2 = HostClock.nowNs()
-                guard n >= ClockPacket.size else { continue }
-                guard var packet = buffer.withUnsafeBytes({ ClockPacket(bytes: UnsafeRawBufferPointer(rebasing: $0[0..<n])) }),
-                      packet.kind == .ping else { continue }
-                packet.kind = .pong
-                packet.t2 = t2
-                packet.t3 = HostClock.nowNs()
-                let reply = packet.encoded()
-                _ = reply.withUnsafeBytes { raw in
-                    withUnsafePointer(to: &from) {
-                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(fd, raw.baseAddress, raw.count, 0, $0, fromLen) }
-                    }
-                }
+        let listener = try NWListener(using: ClockTransport.parameters(), on: NWEndpoint.Port(rawValue: port)!)
+        listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
+        listener.start(queue: queue)
+        self.listener = listener
+
+        // A follower that restarts opens a new flow; drop flows that have gone quiet.
+        let sweep = DispatchSource.makeTimerSource(queue: queue)
+        sweep.schedule(deadline: .now() + 5, repeating: 5)
+        sweep.setEventHandler { [weak self] in
+            guard let self else { return }
+            let cutoff = HostClock.nowNs() - 5_000_000_000
+            for (id, flow) in self.flows where flow.lastNs < cutoff {
+                flow.connection.cancel()
+                self.flows[id] = nil
             }
         }
-        thread.qualityOfService = .userInteractive
-        thread.name = "syncspeaker.clock.server"
-        thread.start()
-        self.thread = thread
+        sweep.resume()
+        self.sweep = sweep
     }
 
     public func stop() {
-        thread?.cancel()
-        thread = nil
+        queue.async {
+            self.sweep?.cancel()
+            self.sweep = nil
+            self.listener?.cancel()
+            self.listener = nil
+            self.flows.values.forEach { $0.connection.cancel() }
+            self.flows.removeAll()
+        }
+    }
+
+    private func serve(_ connection: NWConnection) {
+        let id = ObjectIdentifier(connection)
+        flows[id] = (connection, HostClock.nowNs())
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled: self?.flows[id] = nil
+            default: break
+            }
+        }
+        connection.start(queue: queue)
+        receive(on: connection)
+    }
+
+    private func receive(on connection: NWConnection) {
+        connection.receiveMessage { [weak self] data, _, _, error in
+            let t2 = HostClock.nowNs()
+            guard let self, error == nil else { return connection.cancel() }
+            if let data, var packet = data.withUnsafeBytes({ ClockPacket(bytes: $0) }), packet.kind == .ping {
+                self.flows[ObjectIdentifier(connection)]?.lastNs = t2
+                packet.kind = .pong
+                packet.t2 = t2
+                packet.t3 = HostClock.nowNs()
+                connection.send(content: Data(packet.encoded()), completion: .idempotent)
+            }
+            self.receive(on: connection)
+        }
     }
 }
 
@@ -71,70 +89,102 @@ public final class ClockServer: @unchecked Sendable {
 public final class ClockClient: @unchecked Sendable {
     public var onUpdate: (@Sendable (ClockMap, ClockEstimator.Stats) -> Void)?
 
+    private let queue = DispatchQueue(label: "syncspeaker.clock.client", qos: .userInteractive)
     private let lock = NSLock()
     private var estimator = ClockEstimator()
-    private var thread: Thread?
+    // The fields below are touched only on `queue`.
+    private var connection: NWConnection?
+    private var timer: DispatchSourceTimer?
+    private var target: (host: NWEndpoint.Host, interface: NWInterface?, port: UInt16)?
+    private var seq: UInt64 = 0
+    private var sentNs: Int64 = 0
 
     public init() {}
 
     public var stats: ClockEstimator.Stats { lock.withLock { estimator.stats } }
     public var map: ClockMap? { lock.withLock { estimator.map } }
 
-    public func start(host: String, port: UInt16 = SyncConstants.clockPort) {
-        stop()
-        lock.withLock { estimator.reset() }
-        let thread = Thread { [weak self] in self?.run(host: host, port: port) }
-        thread.qualityOfService = .userInteractive
-        thread.name = "syncspeaker.clock.client"
-        thread.start()
-        self.thread = thread
+    /// Pings `host`. Pass the interface the link to the leader runs on (Wi-Fi, AWDL…) to keep
+    /// the pings on the same path as the audio.
+    public func start(host: NWEndpoint.Host, interface: NWInterface? = nil, port: UInt16 = SyncConstants.clockPort) {
+        queue.async {
+            self.teardown()
+            self.lock.withLock { self.estimator.reset() }
+            self.target = (host, interface, port)
+            self.open()
+        }
     }
 
     public func stop() {
-        thread?.cancel()
-        thread = nil
+        queue.async {
+            self.target = nil
+            self.teardown()
+        }
     }
 
-    private func run(host: String, port: UInt16) {
-        var hints = addrinfo()
-        hints.ai_socktype = SOCK_DGRAM
-        hints.ai_family = AF_UNSPEC
-        var result: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, String(port), &hints, &result) == 0, let info = result else { return }
-        defer { freeaddrinfo(result) }
+    private func open() {
+        guard let target else { return }
+        let params = ClockTransport.parameters()
+        if let interface = target.interface { params.requiredInterface = interface }
+        let connection = NWConnection(host: target.host, port: NWEndpoint.Port(rawValue: target.port)!, using: params)
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self, self.connection === connection, case .failed = state else { return }
+            // The path went away (Wi-Fi or AWDL dropped): start a fresh flow shortly.
+            self.teardown()
+            self.queue.asyncAfter(deadline: .now() + 1) { if self.connection == nil { self.open() } }
+        }
+        self.connection = connection
+        connection.start(queue: queue)
+        receive(on: connection)
 
-        let fd = socket(info.pointee.ai_family, SOCK_DGRAM, IPPROTO_UDP)
-        guard fd >= 0 else { return }
-        defer { close(fd) }
-        guard connect(fd, info.pointee.ai_addr, info.pointee.ai_addrlen) == 0 else { return }
-        var timeout = timeval(tv_sec: 0, tv_usec: 90_000)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(1))
+        timer.setEventHandler { [weak self] in self?.ping(on: connection) }
+        timer.resume()
+        self.timer = timer
+    }
 
-        var seq: UInt64 = 0
-        var buffer = [UInt8](repeating: 0, count: 128)
-        while !Thread.current.isCancelled {
-            seq += 1
-            let started = HostClock.nowNs()
-            let ping = ClockPacket(kind: .ping, seq: seq, t1: HostClock.nowNs()).encoded()
-            _ = ping.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) }
+    private func teardown() {
+        timer?.cancel()
+        timer = nil
+        connection?.cancel()
+        connection = nil
+    }
 
-            // Wait for the matching pong; stale pongs from earlier pings are skipped.
-            while HostClock.nowNs() - started < 95_000_000 {
-                let n = buffer.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
-                let t4 = HostClock.nowNs()
-                guard n >= ClockPacket.size else { break }
-                guard let pong = buffer.withUnsafeBytes({ ClockPacket(bytes: UnsafeRawBufferPointer(rebasing: $0[0..<n])) }),
-                      pong.kind == .pong, pong.seq == seq else { continue }
+    private func ping(on connection: NWConnection) {
+        guard self.connection === connection else { return }
+        seq += 1
+        sentNs = HostClock.nowNs()
+        let ping = ClockPacket(kind: .ping, seq: seq, t1: HostClock.nowNs()).encoded()
+        connection.send(content: Data(ping), completion: .idempotent)
+    }
+
+    private func receive(on connection: NWConnection) {
+        connection.receiveMessage { [weak self] data, _, _, error in
+            let t4 = HostClock.nowNs()
+            guard let self, self.connection === connection else { return }
+            // ICMP "port unreachable" while the leader restarts surfaces as an error: keep listening.
+            if error == nil, let data,
+               let pong = data.withUnsafeBytes({ ClockPacket(bytes: $0) }),
+               // Only the pong to the latest ping, and only if it came back before the next ping.
+               pong.kind == .pong, pong.seq == self.seq, t4 - self.sentNs < 95_000_000 {
                 let exchange = ClockEstimator.Exchange(t1: pong.t1, t2: pong.t2, t3: pong.t3, t4: t4)
-                let update = lock.withLock { () -> (ClockMap, ClockEstimator.Stats)? in
-                    guard estimator.add(exchange), let map = estimator.map else { return nil }
-                    return (map, estimator.stats)
+                let update = self.lock.withLock { () -> (ClockMap, ClockEstimator.Stats)? in
+                    guard self.estimator.add(exchange), let map = self.estimator.map else { return nil }
+                    return (map, self.estimator.stats)
                 }
-                if let update { onUpdate?(update.0, update.1) }
-                break
+                if let update { self.onUpdate?(update.0, update.1) }
             }
-            let elapsed = HostClock.nowNs() - started
-            if elapsed < 100_000_000 { usleep(useconds_t((100_000_000 - elapsed) / 1_000)) }
+            switch connection.state {
+            case .cancelled, .failed: return
+            default: break
+            }
+            if error != nil {
+                // Don't spin on a flow that keeps erroring (leader not up yet).
+                self.queue.asyncAfter(deadline: .now() + .milliseconds(50)) { self.receive(on: connection) }
+            } else {
+                self.receive(on: connection)
+            }
         }
     }
 }
