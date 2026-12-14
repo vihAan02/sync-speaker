@@ -59,7 +59,7 @@ source code if the build needs it, and tell me if you do.
 
 | | |
 |---|---|
-| **Hardware** | Two MacBooks on one Wi-Fi network; iPhone optional, for tracking |
+| **Hardware** | Two MacBooks with Wi-Fi on, close together; iPhone optional, for tracking |
 | **Audio** | 10 ms chunks over TCP, played **300 ms** after capture by default |
 | **Clock sync** | UDP pings at **10 Hz**; the fastest of every 16 is kept |
 | **Drift correction** | Playback speed adjusted by at most **±200 ppm**; errors over 5 ms jump instead |
@@ -129,7 +129,7 @@ The iPhone scans the room once, you tap each MacBook to place it, and then it re
 
 ## Install
 
-- Two MacBooks on macOS 15 or later, on the same Wi-Fi network.
+- Two MacBooks on macOS 15 or later with Wi-Fi turned on. They don't need to share a network: on public or guest Wi-Fi that blocks devices from reaching each other, they talk directly over peer-to-peer Wi-Fi (AWDL, the link AirDrop uses).
 - To build: a Swift 6 toolchain (the Xcode Command Line Tools are enough) and Node 20.19 or later.
 - The web remote needs Safari / iOS 16.4 or later.
 - Optional, for listener tracking: an ARKit-capable iPhone, Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
@@ -211,6 +211,7 @@ Both Macs remember their role and calibration. Open SyncSpeaker on both, in any 
 | Mac A isn't in the AirPlay list | Check that AirPlay Receiver is on and set to *Anyone on the Same Network*, and that the iPhone is on the same Wi-Fi. |
 | AirPlay connects but nothing plays | Confirm System Audio Recording is allowed, then choose **Off** and **Leader (A)** again. To check capture directly, run `SyncSpeaker.app/Contents/MacOS/SyncSpeaker --capture-test 10 test.wav` while AirPlaying. It reports the peak level it heard. |
 | Mac B keeps searching for the leader | Allow Local Network on both Macs and type Mac A's hostname on Mac B. If the firewall is on, allow incoming connections for SyncSpeaker on Mac A. |
+| On public or guest Wi-Fi | Keep Wi-Fi on and the Macs within about 10 m of each other, and leave **Leader host** empty so Mac B finds Mac A directly. The menu then reads *connected to … (direct Wi-Fi)*. The web remote and the iPhone app still need a network that lets devices reach each other, so play from Music.app on Mac A or open the remote on Mac A itself. |
 | Crackles or dropouts | In the remote's **Speakers** tab, raise *Playout latency* to 500 ms. 5 GHz Wi-Fi also helps. |
 | Doubled or echoey sound | AirPlay to Mac A only, then run **Calibrate sync** twice. |
 | Calibration says the chirps are too quiet | Turn both Macs' volume up, keep them within 5 m of each other with nothing in between, and try again somewhere quieter. |

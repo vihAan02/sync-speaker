@@ -28,9 +28,9 @@ final class FollowerNode: @unchecked Sendable {
             engine.setClockMap(localRefNs: map.localRefNs, clusterRefNs: map.clusterRefNs, rate: map.rate)
             self?.lock.withLock { self?.clockStats = stats }
         }
-        link.onLeaderHost = { [weak self] host in
+        link.onLeader = { [weak self] leader in
             guard let self else { return }
-            if let host { self.clock.start(host: host) } else { self.clock.stop() }
+            if let leader { self.clock.start(host: leader.host, interface: leader.interface) } else { self.clock.stop() }
         }
         link.onStateChange = { [weak self] state in
             self?.lock.withLock { self?.linkState = state }
