@@ -1,4 +1,4 @@
-# iOS companion app. Generate the Xcode project with:
+# iOS companion app. scripts/install-phone.sh builds and installs it. To open it in Xcode instead:
 #   brew install xcodegen && cd Apps/Phone && xcodegen
 # then open SyncSpeakerPhone.xcodeproj, pick your team under Signing, and run on an iPhone (ARKit needs a device).
 name: SyncSpeakerPhone

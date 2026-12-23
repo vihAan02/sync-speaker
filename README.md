@@ -34,10 +34,9 @@ Set up SyncSpeaker (https://github.com/vihAan02/sync-speaker) on this Mac.
    wait for my OK before installing anything system-wide.
 2. Clone the repo into ~/sync-speaker, or pull if it's already there.
 3. Run `scripts/test.sh` and confirm the tests pass.
-4. Run `scripts/build-app.sh` to build `build/SyncSpeaker.app`. If I have an
-   Apple Development signing identity (`security find-identity -v -p codesigning`),
-   ask whether to build with `SIGN_ID="<identity>"` so macOS keeps its
-   permissions across rebuilds.
+4. Run `scripts/build-app.sh` to build `build/SyncSpeaker.app`. If it says the app
+   was signed ad hoc, tell me that macOS will ask for its permissions again after
+   every rebuild, and that a certificate from a free Apple account prevents that.
 5. Copy the app to /Applications and open it. It lives in the menu bar, not the Dock.
 6. Ask me whether this Mac is the leader (Mac A, receives AirPlay) or a
    follower (every other Mac). Then walk me through the steps only I can do, following
@@ -190,13 +189,9 @@ cd sync-speaker
 scripts/build-app.sh            # → build/SyncSpeaker.app (web remote bundled)
 ```
 
-Copy `build/SyncSpeaker.app` into Applications on every Mac and open it. It lives in the menu bar and has no Dock icon. If macOS says the app can't be opened, Control-click it and choose **Open**.
+Copy `build/SyncSpeaker.app` into Applications on every Mac and open it. It lives in the menu bar and has no Dock icon. If macOS says the app can't be opened, go to *System Settings › Privacy & Security* and click **Open Anyway**.
 
-Without a signing identity the app is ad-hoc signed, so macOS asks for its privacy permissions again after every rebuild. To keep them, sign with your own identity:
-
-```bash
-SIGN_ID="Apple Development: …" scripts/build-app.sh
-```
+**Keep the permissions when you update.** macOS ties them to the app's signature. With a certificate from Apple in your keychain, `build-app.sh` uses it by itself, and every later build keeps the permissions you gave. A free Apple account is enough: add it in *Xcode › Settings › Accounts*, then choose *Manage Certificates › + › Apple Development*. Without a certificate, macOS asks again after every build.
 
 ### 2. Mac A: the leader
 
@@ -236,12 +231,16 @@ In a quiet room, open the remote's **Speakers** tab and tap **Calibrate**. Each 
 
 The iPhone app tells the speakers where you are, so the sound stays centered on you as you move. The phone can also be a speaker itself. Without the app, set **Room › Spatial mode** to Off in the remote and sit in the middle.
 
+Connect the iPhone by cable, turn on *Settings › Privacy & Security › Developer Mode* on it, add your Apple account in *Xcode › Settings › Accounts*, and run:
+
 ```bash
 brew install xcodegen
-cd Apps/Phone && xcodegen && open SyncSpeakerPhone.xcodeproj
+scripts/install-phone.sh
 ```
 
-Run `xcodegen` again after updating SyncSpeaker, because the project file changes. Set your signing team and run it on the phone. Allow Camera and Local Network, and it connects to the leader by itself. The **Room** tab works in three steps:
+With a free Apple account, Apple lets the app open for 7 days; with a paid one (Apple Developer Program), for a year. The script says until when. After that, and after updating SyncSpeaker, run it again: your rooms and settings stay. Later the iPhone only has to be on the same Wi-Fi.
+
+Allow Camera and Local Network, and the app connects to the leader by itself. The **Room** tab works in three steps:
 
 1. **Scan.** Sweep the phone slowly over the room, including your speakers. LiDAR iPhones draw a mesh colored by surface type (floor, wall, table, seat); other iPhones show detected planes. *Done* unlocks once ARKit has a usable map.
 
@@ -269,6 +268,8 @@ Every Mac remembers its role, and Mac A remembers each speaker's settings and ca
 | Mac A isn't in the AirPlay list | Check that AirPlay Receiver is on and set to *Anyone on the Same Network*, and that the iPhone is on the same Wi-Fi. |
 | AirPlay connects but nothing plays | Confirm System Audio Recording is allowed, then choose **Off** and **Leader** again. To check capture directly, run `SyncSpeaker.app/Contents/MacOS/SyncSpeaker --capture-test 10 test.wav` while AirPlaying. It reports the peak level it heard. |
 | A follower keeps searching for the leader | Allow Local Network on both Macs and type Mac A's hostname on the follower. If the firewall is on, allow incoming connections for SyncSpeaker on Mac A. |
+| The iPhone app doesn't open anymore, or says it's no longer available | Its 7 days are over. Run `scripts/install-phone.sh` again. |
+| macOS asks for permissions after every update | The app was built without a certificate. See [Install](#install). |
 | A Mac is listed as needing an update | It runs an older SyncSpeaker. Install the same version on every Mac. |
 | A TV or soundbar isn't under *Add a speaker* | Check that it appears in *System Settings › Sound › Output* on the Mac it's connected to. |
 | A console or TV isn't under *Sound from* | Check that its adapter or capture card appears in *System Settings › Sound › Input* on Mac A. The Mac's own microphone and those of headsets and iPhones are left out on purpose. |
@@ -309,6 +310,10 @@ $B --role follower --leader-host MacBook.local
 
 A tone leader and a follower can run on the **same** Mac to exercise the full network, clock and playout path.
 
+To give the app to others, `scripts/release.sh` makes a zip that opens on any Mac, Intel ones included, without a warning. Apple only allows that with a paid developer account; the script says what to set up.
+
+To work on the iPhone app in Xcode, run `cd Apps/Phone && xcodegen && open SyncSpeakerPhone.xcodeproj`, and `xcodegen` again after updating, because the project file changes.
+
 To work on the web remote, run `npm install && npm run dev` in `web/`. The Vite dev server proxies `/api` and `/ws` to a leader running on port 8080.
 
 </details>
@@ -340,6 +345,6 @@ To work on the web remote, run `npm install && npm run dev` in `web/`. The Vite 
 ├── web/                  browser remote (React) and speaker page
 ├── Tests/                unit tests
 ├── docs/                 setup guide
-├── scripts/              build and test
+├── scripts/              build, test, release and install on the iPhone
 └── assets/               README figures (make_figures.py)
 ```
