@@ -12,49 +12,52 @@ struct RoomScreen: View {
     @State private var showConnect = false
     @State private var notice: String?
     @State private var placements = 0
+    /// Folds the panel down to its title, to see more of the camera.
+    @State private var folded = false
 
     var body: some View {
         ZStack {
             if RoomTracker.isSupported {
                 ARRoomView(session: tracker.session, overlay: overlay, onTap: handleTap).ignoresSafeArea()
             } else {
-                Color.black.ignoresSafeArea()
+                Color.page.ignoresSafeArea()
             }
             VStack(spacing: 10) {
                 StatusBar(connection: connection, tracker: tracker) { showConnect = true }
-                if [.scanning, .placing, .listening].contains(tracker.phase), RoomTracker.isSupported {
-                    StepIndicator(phase: tracker.phase)
-                }
+                // One message at a time, so they never pile up over the camera.
                 if let banner {
                     Label(banner, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote.weight(.medium))
                         .pill(.orange.opacity(0.9))
                         .foregroundStyle(.black)
                         .transition(.opacity)
-                }
-                if tracker.phase == .placing, RoomTracker.isSupported {
+                } else if tracker.phase == .placing, RoomTracker.isSupported {
                     Text(tracker.anchors[selected] == nil
                          ? "Tap \(selectedName) on screen"
                          : "Tap to move \(selectedName)")
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
-                        .pill(.ultraThinMaterial)
+                        .pill(.thickMaterial)
                 }
-                Spacer()
-                card
+                Spacer(minLength: 0)
+                card.layoutPriority(1)
             }
-            .padding()
+            .padding(.horizontal)
+            .padding(.vertical, 8)
             .animation(.snappy, value: tracker.phase)
             .animation(.snappy, value: banner)
+            .animation(.snappy, value: folded)
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: placements)
         .sheet(isPresented: $showConnect) {
             ConnectSheet(connection: connection)
                 .presentationDetents([.medium, .large])
+                .presentationBackground(Color.page)
         }
         .onChange(of: connection.isConnected) { _, connected in
             if connected { showConnect = false }
         }
+        .onChange(of: tracker.phase) { folded = false }
     }
 
     private var speakers: [RoomSpeaker] { connection.speakers.filter { $0.id != ownSpeaker } }
@@ -92,9 +95,11 @@ struct RoomScreen: View {
             switch tracker.phase {
             case .choose: ChooseCard(tracker: tracker)
             case .relocalizing: RelocalizingCard(tracker: tracker)
-            case .scanning: ScanCard(tracker: tracker)
-            case .placing: PlaceCard(tracker: tracker, speakers: speakers, selected: $selected)
-            case .listening: ListenCard(connection: connection, tracker: tracker, speakers: speakers, showMap: $showMap) { showConnect = true }
+            case .scanning: ScanCard(tracker: tracker, folded: $folded)
+            case .placing: PlaceCard(tracker: tracker, speakers: speakers, selected: $selected, folded: $folded)
+            case .listening: ListenCard(connection: connection, tracker: tracker, speakers: speakers, showMap: $showMap, folded: $folded) {
+                showConnect = true
+            }
             }
         }
     }
@@ -131,17 +136,24 @@ private struct StatusBar: View {
     let onConnect: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onConnect) {
-                Label(connectionText, systemImage: connection.isConnected ? "wifi" : "wifi.exclamationmark")
-                    .lineLimit(1)
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button(action: onConnect) {
+                    Label(connectionText, systemImage: connection.isConnected ? "wifi" : "wifi.exclamationmark")
+                        .lineLimit(1)
+                }
+                .tint(.primary)
+                Spacer()
+                Text(trackingText).foregroundStyle(.secondary).lineLimit(1)
             }
-            .tint(.primary)
-            Spacer()
-            Text(trackingText).foregroundStyle(.secondary)
+            .font(.footnote.weight(.medium))
+            if [.scanning, .placing, .listening].contains(tracker.phase), RoomTracker.isSupported {
+                StepIndicator(phase: tracker.phase)
+            }
         }
-        .font(.footnote.weight(.medium))
-        .pill(.ultraThinMaterial)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var connectionText: String {
@@ -177,13 +189,13 @@ private struct StepIndicator: View {
                     Text(step.1)
                 }
                 .foregroundStyle(index <= current ? .primary : .secondary)
+                .lineLimit(1)
                 if index < steps.count - 1 {
-                    Rectangle().fill(.secondary.opacity(0.4)).frame(width: 16, height: 1)
+                    Rectangle().fill(.secondary.opacity(0.4)).frame(height: 1)
                 }
             }
         }
         .font(.caption.weight(.semibold))
-        .pill(.ultraThinMaterial, horizontal: 12, vertical: 6)
     }
 }
 
@@ -222,9 +234,10 @@ private struct RelocalizingCard: View {
 
 private struct ScanCard: View {
     let tracker: RoomTracker
+    @Binding var folded: Bool
 
     var body: some View {
-        Card(title: "Scan your room", message: RoomTracker.supportsMesh
+        Card(title: "Scan your room", folded: $folded, message: RoomTracker.supportsMesh
              ? "Sweep the phone slowly over the floor, walls and desks, including all your speakers. Colored mesh shows what's mapped."
              : "Walk slowly around the room and point at the floor, walls and the desks your speakers sit on. Surfaces light up as they're found.") {
             MappingMeter(mapping: tracker.mapping, area: tracker.surfaceArea)
@@ -297,9 +310,10 @@ private struct PlaceCard: View {
     let tracker: RoomTracker
     let speakers: [RoomSpeaker]
     @Binding var selected: SpeakerID
+    @Binding var folded: Bool
 
     var body: some View {
-        Card(title: "Place your speakers") {
+        Card(title: "Place your speakers", folded: $folded) {
             SpeakerRow(speakers: speakers, focus: selected) { speaker in
                 PlacementChip(tracker: tracker, speaker: speaker, selected: speaker.id == selected) { selected = speaker.id }
             }
@@ -351,7 +365,10 @@ private struct SpeakerRow<Tile: View>: View {
             }
             .scrollIndicators(.hidden)
             .fixedSize(horizontal: false, vertical: true)
-            .onChange(of: focus) { withAnimation { reader.scrollTo(focus) } }
+            .onChange(of: focus, initial: true) {
+                // Unwrapped, as an optional never equals a tile's id.
+                if let focus { withAnimation { reader.scrollTo(focus, anchor: .center) } }
+            }
         }
     }
 }
@@ -390,11 +407,12 @@ private struct ListenCard: View {
     let tracker: RoomTracker
     let speakers: [RoomSpeaker]
     @Binding var showMap: Bool
+    @Binding var folded: Bool
     let onConnect: () -> Void
     @State private var pendingFollow: Bool?
 
     var body: some View {
-        Card(title: "Walk around and listen") {
+        Card(title: "Walk around and listen", folded: $folded) {
             if !connection.isConnected {
                 HStack {
                     Label("Connect to your leader Mac to hear it", systemImage: "wifi.exclamationmark")
@@ -490,30 +508,57 @@ private struct ChipToggle: View {
     }
 }
 
-/// The panel at the bottom of the screen: a title, an optional message, then whatever the step needs.
+/// The panel at the bottom of the screen: a title, an optional message, then whatever the step needs. It scrolls when the
+/// screen is too short for it, and folds down to its title when it can.
 private struct Card<Content: View>: View {
     var title: String
     var systemImage: String?
     var busy = false
+    var folded: Binding<Bool>?
     var message: String?
     @ViewBuilder var content: Content
+    @State private var contentHeight = CGFloat.infinity
 
     var body: some View {
-        VStack(alignment: .leading, spacing: systemImage == nil ? 12 : 10) {
-            if let systemImage {
-                Label(title, systemImage: systemImage).font(.headline)
-            } else {
-                HStack(spacing: 10) {
-                    if busy { ProgressView() }
-                    Text(title).font(.headline)
+        let isFolded = folded?.wrappedValue ?? false
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                if busy { ProgressView() }
+                if let systemImage { Image(systemName: systemImage) }
+                Text(title)
+                Spacer(minLength: 0)
+                if let folded {
+                    Button {
+                        folded.wrappedValue.toggle()
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .rotationEffect(.degrees(isFolded ? 180 : 0))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(-11)
+                    .accessibilityLabel(isFolded ? "Show controls" : "Hide controls")
                 }
             }
-            if let message { Text(message).font(.subheadline).foregroundStyle(.secondary) }
-            content
+            .font(.headline)
+            if !isFolded {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let message { Text(message).font(.subheadline).foregroundStyle(.secondary) }
+                        content
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: contentHeight)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -521,7 +566,7 @@ private extension View {
     func tile() -> some View {
         padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
     }
 
     func pill(_ background: some ShapeStyle, horizontal: CGFloat = 14, vertical: CGFloat = 8) -> some View {
@@ -589,14 +634,15 @@ struct RoomMiniMap: View {
                         y: CGFloat((p.y - (minZ + maxZ) / 2) * scale) + size.height / 2)
             }
             let m = screen(me)
-            for (speaker, anchor) in tracker.anchors {
-                let s = screen(anchor.ground)
+            let spots = Self.spread(tracker.anchors.mapValues { screen($0.ground) }, in: size)
+            for (speaker, s) in spots {
                 let color = connection.render(of: speaker).map { Color(uiColor: RoomScene.color(for: $0.role)) }
                 var ray = Path()
                 ray.move(to: s)
                 ray.addLine(to: m)
                 context.stroke(ray, with: .color(.secondary.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                context.fill(Path(roundedRect: CGRect(x: s.x - 14, y: s.y - 10, width: 28, height: 20), cornerRadius: 5),
+                context.fill(Path(roundedRect: CGRect(x: s.x - Self.chip.width / 2, y: s.y - Self.chip.height / 2,
+                                                           width: Self.chip.width, height: Self.chip.height), cornerRadius: 5),
                              with: .color(color ?? .primary))
                 context.draw(Text(speaker.rawValue).font(.caption.bold()).foregroundColor(color == nil ? Color(uiColor: .systemBackground) : .black),
                              at: s)
@@ -607,6 +653,34 @@ struct RoomMiniMap: View {
             context.stroke(arrow, with: .color(.blue), lineWidth: 3)
             context.fill(Path(ellipseIn: CGRect(x: m.x - 7, y: m.y - 7, width: 14, height: 14)), with: .color(.blue))
         }
-        .background(Color(uiColor: .secondarySystemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private static let chip = CGSize(width: 24, height: 18)
+
+    /// Moves chips that would cover each other apart along the shorter way, keeping them on the map.
+    private static func spread(_ spots: [SpeakerID: CGPoint], in size: CGSize) -> [(SpeakerID, CGPoint)] {
+        var spots = spots.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        for _ in 0..<12 {
+            for i in spots.indices {
+                for j in spots.indices where j > i {
+                    let x = chip.width + 2 - abs(spots[i].1.x - spots[j].1.x)
+                    let y = chip.height + 2 - abs(spots[i].1.y - spots[j].1.y)
+                    guard x > 0, y > 0 else { continue }
+                    if x < y {
+                        let push = spots[i].1.x <= spots[j].1.x ? x / 2 : -x / 2
+                        spots[i].1.x -= push
+                        spots[j].1.x += push
+                    } else {
+                        let push = spots[i].1.y <= spots[j].1.y ? y / 2 : -y / 2
+                        spots[i].1.y -= push
+                        spots[j].1.y += push
+                    }
+                }
+                spots[i].1.x = min(max(spots[i].1.x, chip.width / 2), size.width - chip.width / 2)
+                spots[i].1.y = min(max(spots[i].1.y, chip.height / 2), size.height - chip.height / 2)
+            }
+        }
+        return spots
     }
 }

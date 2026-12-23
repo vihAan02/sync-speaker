@@ -5,8 +5,8 @@ import type { ComponentProps, ReactNode } from "react";
 
 const buttonVariants = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/80",
-  outline: "border-border bg-background hover:bg-muted hover:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
-  ghost: "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
+  outline: "border-border bg-background hover:bg-muted hover:text-foreground",
+  ghost: "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
 };
 
 export function Button({ variant = "primary", className, ...props }: ComponentProps<"button"> & { variant?: keyof typeof buttonVariants }) {
@@ -63,7 +63,7 @@ export function Select({ className, ...props }: ComponentProps<"select">) {
     <span className="relative block">
       <select
         className={cn(
-          "h-11 w-full appearance-none truncate rounded-lg border border-input bg-background pr-9 pl-3 text-base font-medium transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm dark:bg-input/30",
+          "h-11 w-full appearance-none truncate rounded-lg border border-input bg-background pr-9 pl-3 text-base font-medium transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm",
           className,
         )}
         {...props}

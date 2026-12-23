@@ -43,11 +43,11 @@ export function LibrarySheet({ open, onOpenChange, leader, leaderName }: {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className={`fixed inset-0 z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs ${fade}`} />
+        <Dialog.Overlay className={`fixed inset-0 z-50 bg-foreground/20 duration-100 ${fade}`} />
         <Dialog.Content
           className={`fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85dvh] w-full max-w-xl flex-col gap-3 rounded-t-2xl border-x border-t bg-card bg-clip-padding pb-[max(env(safe-area-inset-bottom),12px)] text-sm shadow-lg transition duration-200 ease-in-out data-[state=closed]:slide-out-to-bottom-10 data-[state=open]:slide-in-from-bottom-10 ${fade}`}
         >
-          <div className="flex flex-col gap-0.5 px-5 pt-5">
+          <div className="flex flex-col gap-0.5 pt-5 pr-16 pl-5">
             <Dialog.Title className="text-lg font-semibold tracking-tight">Library</Dialog.Title>
             <Dialog.Description className="text-muted-foreground">Music.app on {leaderName}</Dialog.Description>
           </div>
@@ -71,7 +71,7 @@ export function LibrarySheet({ open, onOpenChange, leader, leaderName }: {
               autoComplete="off"
               aria-label="Search your library"
               placeholder="Songs, artists, albums"
-              className="h-11 w-full min-w-0 rounded-lg border border-input py-1 pr-2.5 pl-9 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+              className="h-11 w-full min-w-0 rounded-lg border border-input py-1 pr-2.5 pl-9 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             />
           </form>
 
@@ -109,7 +109,7 @@ export function LibrarySheet({ open, onOpenChange, leader, leaderName }: {
           </div>
 
           <Dialog.Close asChild>
-            <Button variant="ghost" className="absolute top-3 right-3 size-7 rounded-md">
+            <Button variant="ghost" className="absolute top-3 right-3 size-11 rounded-full">
               <X />
               <span className="sr-only">Close</span>
             </Button>

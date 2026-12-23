@@ -67,16 +67,18 @@ struct SpeakerScreen: View {
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
-            ZStack {
-                RoundedRectangle(cornerRadius: 36)
-                    .fill(speaker.isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+            Group {
                 if let letter = speaker.letter {
-                    Text(letter.rawValue).font(.system(size: 80, weight: .bold))
+                    Text(letter.rawValue)
+                        .font(.system(size: 80, weight: .bold))
+                        .foregroundStyle(speaker.isPlaying ? Color.white : .secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(speaker.isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
+                                    in: RoundedRectangle(cornerRadius: 36))
                 } else {
-                    Image(systemName: "hifispeaker.fill").font(.system(size: 64))
+                    Image(uiImage: UIImage(named: "icon") ?? UIImage()).resizable()
                 }
             }
-            .foregroundStyle(speaker.isPlaying ? Color.white : .secondary)
             .frame(width: 144, height: 144)
             .accessibilityHidden(true)
 
@@ -113,5 +115,6 @@ struct SpeakerScreen: View {
             .tint(speaker.isOn ? .secondary : .accentColor)
         }
         .padding(24)
+        .background(Color.page)
     }
 }

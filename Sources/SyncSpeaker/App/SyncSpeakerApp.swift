@@ -14,12 +14,31 @@ struct SyncSpeakerApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("SyncSpeaker", systemImage: "hifispeaker.2.fill") {
+        MenuBarExtra {
             MenuContent(runner: runner)
                 .frame(width: 360)
+                .preferredColorScheme(.light)
+        } label: {
+            Image(nsImage: Self.menuBarIcon).accessibilityLabel("SyncSpeaker")
         }
         .menuBarExtraStyle(.window)
     }
+
+    /// The app icon in outline: two overlapping speakers with the listener between them. macOS colors it to suit the menu bar.
+    static let menuBarIcon: NSImage = {
+        let icon = NSImage(size: NSSize(width: 23, height: 16), flipped: false) { bounds in
+            NSColor.black.set()
+            for x in [-4.3, 4.3] {
+                let ring = NSBezierPath(ovalIn: NSRect(x: bounds.midX + x - 6.3, y: bounds.midY - 6.3, width: 12.6, height: 12.6))
+                ring.lineWidth = 1.5
+                ring.stroke()
+            }
+            NSBezierPath(ovalIn: NSRect(x: bounds.midX - 1.2, y: bounds.midY - 1.2, width: 2.4, height: 2.4)).fill()
+            return true
+        }
+        icon.isTemplate = true
+        return icon
+    }()
 }
 
 private struct MenuContent: View {
@@ -29,7 +48,10 @@ private struct MenuContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("SyncSpeaker").font(.headline)
+            HStack(spacing: 8) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
+                Text("SyncSpeaker").font(.headline)
+            }
 
             Picker("Role", selection: Binding(get: { runner.role }, set: { select($0) })) {
                 Text("Off").tag(NodeRole?.none)
@@ -54,11 +76,16 @@ private struct MenuContent: View {
 
             Divider()
 
+            if runner.role == .leader {
+                Button {
+                    NSWorkspace.shared.open(URL(string: "http://localhost:\(SyncConstants.httpPort)")!)
+                } label: {
+                    Text("Open Web UI").frame(maxWidth: .infinity)
+                }
+                .controlSize(.large)
+            }
             HStack {
                 if runner.role == .leader {
-                    Button("Open Web UI") {
-                        NSWorkspace.shared.open(URL(string: "http://localhost:\(SyncConstants.httpPort)")!)
-                    }
                     Button("Calibrate Sync") { runner.calibrate() }
                 }
                 Spacer()

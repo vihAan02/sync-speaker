@@ -203,7 +203,8 @@ final class SpeakerMarker {
             let text = [chip ?? "", detail].joined(separator: "|")
             if text != label {
                 label = text
-                let image = Self.badgeImage(title: "Speaker \(speaker.rawValue)", chip: chip, chipColor: tint, detail: detail)
+                let image = Self.badgeImage(title: "Speaker \(speaker.rawValue)", chip: chip,
+                                            chipColor: tint == .white ? UIColor(white: 0.88, alpha: 1) : tint, detail: detail)
                 badge.geometry?.firstMaterial?.diffuse.contents = image
             }
         }
@@ -352,6 +353,8 @@ final class SpeakerMarker {
 
     // MARK: Images
 
+    private static let ink = UIColor(red: 0.04, green: 0.12, blue: 0.29, alpha: 1)
+
     private static let dashImage = image(width: 4, height: 32, scale: 1) { _ in
         UIColor.white.setFill()
         UIRectFill(CGRect(x: 0, y: 0, width: 4, height: 18))
@@ -359,21 +362,18 @@ final class SpeakerMarker {
 
     private static func screenImage(speaker: SpeakerID) -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: 560, height: 360)).image { context in
-            let colors = [UIColor(red: 0.05, green: 0.08, blue: 0.16, alpha: 1).cgColor,
-                          UIColor(red: 0.10, green: 0.20, blue: 0.36, alpha: 1).cgColor]
-            if let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: [0, 1]) {
-                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 560, y: 360), options: [])
-            }
+            UIColor(red: 0.91, green: 0.95, blue: 0.99, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 560, height: 360))
             let letter = text(speaker.rawValue, .systemFont(ofSize: 220, weight: .bold))
             letter.draw(at: CGPoint(x: (560 - letter.size().width) / 2, y: (360 - letter.size().height) / 2 - 16))
-            let caption = text("SyncSpeaker", .systemFont(ofSize: 30, weight: .medium), UIColor(white: 1, alpha: 0.6))
+            let caption = text("SyncSpeaker", .systemFont(ofSize: 30, weight: .medium), ink.withAlphaComponent(0.6))
             caption.draw(at: CGPoint(x: (560 - caption.size().width) / 2, y: 360 - 64))
         }
     }
 
     private static func badgeImage(title: String, chip: String?, chipColor: UIColor, detail: String) -> UIImage {
         image(width: 560, height: 200, scale: 2) { bounds in
-            UIColor(white: 0.04, alpha: 0.8).setFill()
+            UIColor(white: 1, alpha: 0.92).setFill()
             UIBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 4), cornerRadius: 40).fill()
             text(title, .systemFont(ofSize: 58, weight: .semibold)).draw(at: CGPoint(x: 36, y: 26))
             if let chip {
@@ -384,8 +384,12 @@ final class SpeakerMarker {
                 UIBezierPath(roundedRect: rect, cornerRadius: 32).fill()
                 chip.draw(at: CGPoint(x: rect.minX + 20, y: rect.midY - size.height / 2))
             }
-            text(detail, .monospacedDigitSystemFont(ofSize: 40, weight: .medium), UIColor(white: 1, alpha: 0.78))
-                .draw(at: CGPoint(x: 36, y: 120))
+            // Long readings shrink to stay on the badge.
+            func reading(_ size: CGFloat) -> NSAttributedString {
+                text(detail, .monospacedDigitSystemFont(ofSize: size, weight: .medium), ink.withAlphaComponent(0.75))
+            }
+            let room = bounds.width - 72
+            reading(40 * min(1, room / reading(40).size().width)).draw(at: CGPoint(x: 36, y: 120))
         }
     }
 
@@ -397,7 +401,7 @@ final class SpeakerMarker {
         return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in draw(bounds) }
     }
 
-    private static func text(_ string: String, _ font: UIFont, _ color: UIColor = .white) -> NSAttributedString {
+    private static func text(_ string: String, _ font: UIFont, _ color: UIColor = ink) -> NSAttributedString {
         NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
     }
 }
