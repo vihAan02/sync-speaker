@@ -92,14 +92,14 @@ To choose for yourself, change **Plays** on a speaker:
 
 Most music is stereo, and so is what a Mac normally hands over. SyncSpeaker then makes the surround channels itself: the sides and backs get what differs between left and right, slightly later, so voices stay in front.
 
-For films and games with a real 7.1 soundtrack, install [BlackHole 16ch](https://github.com/ExistentialAudio/BlackHole), set it to 7.1 in *Audio MIDI Setup › Configure Speakers*, and choose it as the leader Mac's sound output. SyncSpeaker then sends each speaker its own channel. The remote shows **7.1** under *Source* when it's working.
+For films and games with a real 7.1 soundtrack, install [BlackHole 16ch](https://github.com/ExistentialAudio/BlackHole), set it to 7.1 in *Audio MIDI Setup › Configure Speakers*, and choose it as the leader Mac's sound output. SyncSpeaker then sends each speaker its own channel. The remote shows **7.1** next to *Sound from* when it's working.
 
 ## At a glance
 
 | | |
 |---|---|
 | **Hardware** | One leader Mac, plus Macs, TVs, soundbars, phones or browsers; iPhone optional, for tracking |
-| **Audio** | 10 ms chunks over TCP, played **300 ms** after capture by default |
+| **Audio** | 10 ms chunks over TCP, played **300 ms** after capture by default, or as soon as the speakers can for a console or TV |
 | **Clock sync** | UDP pings at **10 Hz**; the fastest of every 16 is kept |
 | **Drift correction** | Playback speed adjusted by at most **±200 ppm**; errors over 5 ms jump instead |
 | **Calibration** | Two 50 ms chirps per speaker, 4 to 16 kHz, 250 ms apart |
@@ -116,11 +116,12 @@ flowchart LR
   subgraph I["Sources"]
     direction TB
     M["Apple Music<br/>AirPlay or Music.app"]
+    C["Console or TV<br/>line in, USB or HDMI capture"]
     P["iPhone app<br/>ARKit position"]
   end
   subgraph L["Mac A · leader"]
     direction TB
-    T["System audio tap<br/>10 ms chunks + play time"]
+    T["System audio or sound input<br/>10 ms chunks + play time"]
     R["Render planner<br/>role · delay · gain"]
     K["Clock master"]
   end
@@ -130,6 +131,7 @@ flowchart LR
     PB["Other Macs, phones<br/>and browsers"]
   end
   M --> T
+  C --> T
   P --> R
   T --> PA
   T -- "audio" --> PB
@@ -144,7 +146,7 @@ flowchart LR
   class Y you
 ```
 
-1. **Capture.** Mac A taps its own system audio and mutes the normal output, so only the synced version is heard ([`SystemAudioTap.swift`](Sources/SyncSpeaker/Audio/SystemAudioTap.swift)).
+1. **Capture.** Mac A taps its own system audio and mutes the normal output, so only the synced version is heard ([`SystemAudioTap.swift`](Sources/SyncSpeaker/Audio/SystemAudioTap.swift)). Or it plays one of its sound inputs, with a console or TV on it ([`DeviceInput.swift`](Sources/SyncSpeaker/Audio/DeviceInput.swift)).
 2. **Stamp and send.** Every 10 ms chunk carries the exact time it should leave the speakers. Mac A keeps a copy and streams the same chunk to every other device.
 3. **Play.** Macs and the iPhone app run the same playout engine ([`cdsp.c`](Sources/CDSP/cdsp.c)), and browsers a copy of it in TypeScript ([`player.ts`](web/src/player.ts)). It compares where playback is with where it should be, and nudges the speed by up to ±200 ppm to stay there.
 
@@ -212,6 +214,15 @@ Choose **Follower** and allow Local Network. It finds the leader over Bonjour, a
 
 - **AirPlay:** in Apple Music on your iPhone, AirPlay to Mac A only, never to the other speakers. Sound starts about 2 seconds after you press play.
 - **Web remote:** open `http://<mac-a>.local:8080` in Safari, or click **Open Web UI** in Mac A's menu. It controls Music.app on Mac A: play, pause, skip, search and playlists.
+- **Console, or a TV's own apps:** see below.
+
+#### From a console or a TV's own apps
+
+1. Connect it to Mac A. For a console, use an HDMI capture card with a pass-through to the TV. For a TV, run its headphone output to the line in of a USB sound adapter. A TV with only an optical output also needs a small optical-to-analog converter.
+2. In the remote's **Speakers** tab, pick it under **Sound from**, and allow **Microphone** on Mac A the first time. To macOS, every sound input is a microphone.
+3. Turn the TV's own speakers down, unless the TV is one of your SyncSpeaker speakers.
+
+The sound is played as soon as the speakers can: about 70 ms after it comes in on Mac A's own speakers, and about 120 ms with other Macs. Phones and tablets in a browser need about 280 ms, and TVs and Bluetooth speakers can need more, which is late for games. If it crackles, raise *Playout latency*; the setting for sound inputs is separate from the one for music. Pick **What … plays** to go back.
 
 ### 5. Add a TV, soundbar or phone (optional)
 
@@ -260,6 +271,8 @@ Every Mac remembers its role, and Mac A remembers each speaker's settings and ca
 | A follower keeps searching for the leader | Allow Local Network on both Macs and type Mac A's hostname on the follower. If the firewall is on, allow incoming connections for SyncSpeaker on Mac A. |
 | A Mac is listed as needing an update | It runs an older SyncSpeaker. Install the same version on every Mac. |
 | A TV or soundbar isn't under *Add a speaker* | Check that it appears in *System Settings › Sound › Output* on the Mac it's connected to. |
+| A console or TV isn't under *Sound from* | Check that its adapter or capture card appears in *System Settings › Sound › Input* on Mac A. The Mac's own microphone and those of headsets and iPhones are left out on purpose. |
+| A console shows up but stays silent | Capture cards can't record copy-protected HDMI. On a PS5, turn off *Enable HDCP* in the HDMI settings. Streaming apps stay protected, so take their sound from the TV's headphone output. |
 | A phone or TV browser goes silent | Keep the speaker page open and the screen on. On an iPhone, the app's **Speaker** tab also plays while locked. |
 | Voices sound late or early against the TV picture | See [Known limitations](#known-limitations). |
 | On public or guest Wi-Fi | Keep Wi-Fi on and the Macs within about 10 m of each other, and leave **Leader host** empty so followers find Mac A directly. The menu then reads *connected to … (direct Wi-Fi)*. The web remote, the iPhone app and browser speakers still need a network that lets devices reach each other, so play from Music.app on Mac A or open the remote on Mac A itself. |
@@ -290,6 +303,7 @@ Headless modes, handy for testing without AirPlay:
 B=.build/debug/SyncSpeaker
 $B --capture-test 10 out.wav                      # record the system tap to a WAV
 $B --role leader --source tone --volume 0.2       # alternating L/R tone bursts instead of the tap
+$B --role leader --source "USB Audio Device"      # a sound input, by name
 $B --role follower --leader-host MacBook.local
 ```
 
@@ -302,9 +316,9 @@ To work on the web remote, run `npm install && npm run dev` in `web/`. The Vite 
 ## Known limitations
 
 - Total latency is AirPlay's ~2 s plus ~300 ms of playout. That's fine for music. A video playing on Mac A itself runs ~300 ms ahead of its sound; lower *Playout latency*, or use a player that can delay the picture.
-- SyncSpeaker plays what comes out of Mac A. It can't pick up a console or a TV's own apps.
+- A console or a TV's own apps need a sound adapter or capture card on Mac A, play in stereo, and are heard slightly late: about 70 ms with one Mac and 120 ms with several, plus what the adapter adds.
 - *Sound effects only* picks out sudden sounds, not effects as such, so a drum hit also gets through.
-- While Mac A is the leader, all of its other sounds are muted too.
+- While Mac A plays its own sound to the speakers, all of it goes there, including alerts. With a sound input, Mac A's own sounds play normally.
 - Followers need the same SyncSpeaker version as the leader.
 
 ## Repository structure
@@ -314,7 +328,7 @@ To work on the web remote, run `npm install && npm run dev` in `web/`. The Vite 
 ├── Sources/
 │   ├── SyncSpeaker/      the Mac app
 │   │   ├── App/          menu bar, leader, follower, Music.app control
-│   │   ├── Audio/        system tap, mic, playout engine, calibration
+│   │   ├── Audio/        system tap, sound inputs, mic, playout engine, calibration
 │   │   ├── Network/      clock sync, TCP link, Bonjour, web server
 │   │   ├── Protocol/     messages shared with the iPhone app
 │   │   └── Spatial/      role, delay and gain per speaker, map mode codes

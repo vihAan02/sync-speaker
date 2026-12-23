@@ -23,11 +23,13 @@ final class NodeRunner {
     }
 
     /// `webRoot` defaults to the app's bundled `Resources/web`, else `web/dist` in the working directory (development).
-    func start(role: NodeRole, source: LeaderSource.Kind = .systemTap, leaderHost: String? = nil, webRoot: String? = nil) throws {
+    /// `source` defaults to the one picked in the remote.
+    func start(role: NodeRole, source: LeaderSource.Kind? = nil, leaderHost: String? = nil, webRoot: String? = nil) throws {
         stop()
         error = nil
         let node: Node = switch role {
-        case .leader: LeaderNode(settings: settings, music: music, webRoot: webRoot ?? Self.defaultWebRoot, source: source)
+        case .leader: LeaderNode(settings: settings, music: music, webRoot: webRoot ?? Self.defaultWebRoot,
+                                    source: source ?? settings.soundInput.map { .input($0) } ?? .systemTap)
         case .follower: FollowerNode(hello: NodeHello(nodeID: settings.nodeID, name: HostNames.computerName, kind: .mac),
                                      outputs: OutputBank(), leaderHost: leaderHost ?? settings.leaderHost)
         }

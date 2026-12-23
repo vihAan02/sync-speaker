@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 
 /// The leader Mac: captures audio, owns the cluster clock, serves the web UI, and tells every speaker what to play.
@@ -43,7 +44,10 @@ final class LeaderNode: Node, @unchecked Sendable {
     private var phoneLocked = false
     private var phoneConnected = false
     private var mapMode = false
+    /// The setting `latencyMs` was worked out from.
+    private var followedSetting = 0.0
     private var musicState = UIState.Music()
+    private var inputs: [UIState.SoundInput] = []
     private var serverError: String?
 
     init(settings: SettingsStore, music: MusicController, webRoot: String, source: LeaderSource.Kind) {
@@ -51,12 +55,13 @@ final class LeaderNode: Node, @unchecked Sendable {
         self.music = music
         self.webRoot = webRoot
         anchors = settings.anchors
-        latencyMs = settings.playoutLatencyMs
+        latencyMs = source.input == nil ? settings.playoutLatencyMs : settings.inputLatencyMs
         roster = SpeakerRoster(known: settings.speakers, legacyTrim: settings.takeLegacyFollowerTrim())
-        self.source = LeaderSource(kind: source, outputs: local.outputs, latencyMs: settings.playoutLatencyMs)
+        self.source = LeaderSource(kind: source, outputs: local.outputs, latencyMs: latencyMs)
     }
 
     func start() throws {
+        findInputs()
         update()
         local.outputs.settle() // open the output first so our process is excluded from the tap
         try clock.start()
@@ -87,7 +92,10 @@ final class LeaderNode: Node, @unchecked Sendable {
         ]
         timers = [
             repeatingTimer(every: 0.05) { [weak self] in self?.update() },
-            repeatingTimer(every: 2) { [weak self] in self?.source.restartIfNeeded() },
+            repeatingTimer(every: 2) { [weak self] in
+                self?.source.restartIfNeeded()
+                self?.findInputs()
+            },
         ]
     }
 
@@ -102,10 +110,11 @@ final class LeaderNode: Node, @unchecked Sendable {
 
     func statusLines() -> [String] {
         let state = uiState()
+        let name = state.input?.name ?? "Capture"
         var lines = [state.capture.active
-            ? String(format: "Capture: %.0f Hz, %d channels · level %.0f dB", state.capture.sampleRate, state.capture.channels,
-                     state.capture.levelDb)
-            : "Capture: off\(state.capture.error.map { " (\($0))" } ?? "")"]
+            ? name + String(format: ": %.0f Hz, %d channels · level %.0f dB", state.capture.sampleRate, state.capture.channels,
+                            state.capture.levelDb)
+            : "\(name): off\(state.capture.error.map { " (\($0))" } ?? "")"]
         lines += state.speakers.map { speaker in
             let playing = speaker.playout.locked ? String(format: "sync err %.2f ms", speaker.playout.errorMs) : "waiting"
             return "\(speaker.id.rawValue) \(speaker.name)\(speaker.device.map { " (\($0))" } ?? ""): \(speaker.target.role.shortName) · "
@@ -114,6 +123,17 @@ final class LeaderNode: Node, @unchecked Sendable {
         lines += state.outdated.map { "\($0) needs the same SyncSpeaker version as this Mac" }
         if let message = state.calibration.message { lines.append("Calibration: \(state.calibration.status) — \(message)") }
         return lines
+    }
+
+    private func findInputs() {
+        let found = AudioObjectID.inputs().map(\.input)
+        lock.withLock { inputs = found }
+    }
+
+    /// How long after capture the sound should be heard. A sound input has its own setting.
+    private var latencySetting: Double {
+        get { source.input == nil ? settings.playoutLatencyMs : settings.inputLatencyMs }
+        set { if source.input == nil { settings.playoutLatencyMs = newValue } else { settings.inputLatencyMs = newValue } }
     }
 
     // MARK: Speakers
@@ -200,11 +220,12 @@ final class LeaderNode: Node, @unchecked Sendable {
         let needed = members.filter { $0.device != nil }.map { member in
             (member.status?.playout.outputLatencyMs ?? 0) + member.settings.trimSeconds * 1000 + member.host.bufferMs
         }.max() ?? 0
-        let target = max(settings.playoutLatencyMs, (needed / 10).rounded(.up) * 10)
-        // Changing it makes every speaker skip, so don't chase small changes downwards.
-        if target > latencyMs || target < latencyMs - 30 || target == settings.playoutLatencyMs {
+        let setting = latencySetting, target = max(setting, (needed / 10).rounded(.up) * 10)
+        // Changing it makes every speaker skip, so don't chase small changes downwards, unless the setting changed.
+        if target > latencyMs || target < latencyMs - 30 || target == setting || setting != followedSetting {
             latencyMs = min(target, SyncConstants.playoutLatencyRangeMs.upperBound)
         }
+        followedSetting = setting
     }
 
     /// Where the iPhone app placed a speaker, in the horizontal plane.
@@ -275,9 +296,9 @@ final class LeaderNode: Node, @unchecked Sendable {
             capture.error = capture.error ?? serverError
             return UIState(
                 leaderName: local.name, addresses: addresses, speakers: speakers, availableOutputs: available, outdated: outdated,
-                room: room, spatialMode: settings.spatialMode, mapMode: mapMode, playoutLatencyMs: settings.playoutLatencyMs,
+                room: room, spatialMode: settings.spatialMode, mapMode: mapMode, playoutLatencyMs: latencySetting,
                 effectiveLatencyMs: latencyMs, masterVolume: settings.masterVolume, music: musicState, capture: capture,
-                calibration: calibration)
+                input: source.input, inputs: inputs, calibration: calibration)
         }
     }
 
@@ -308,7 +329,12 @@ final class LeaderNode: Node, @unchecked Sendable {
                 if let mode = command.text.flatMap(SpatialMode.init(rawValue:)) { settings.spatialMode = mode }
             case "playoutLatency":
                 let range = SyncConstants.playoutLatencyRangeMs
-                if let ms = command.value { settings.playoutLatencyMs = min(range.upperBound, max(range.lowerBound, ms)) }
+                if let ms = command.value { latencySetting = min(range.upperBound, max(range.lowerBound, ms)) }
+            case "soundInput":
+                let input = lock.withLock { inputs.first { $0.uid == command.device } }
+                guard input != nil || command.device == nil else { return .error("That input isn't connected anymore") }
+                settings.soundInput = input
+                source.change(to: input.map { .input($0) } ?? .systemTap)
             case "mapMode":
                 if let value = command.value { lock.withLock { mapMode = value > 0 } }
             case "masterVolume":

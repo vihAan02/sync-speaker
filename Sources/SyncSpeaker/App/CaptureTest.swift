@@ -9,7 +9,7 @@ func captureTest(seconds: Double, path: String) throws {
     print("Capturing \(seconds) s of \(channels) channels at \(rate) Hz → \(path). Play something (AirPlay to this Mac, or Music.app).")
 
     var samples: [Float] = []
-    let buffer = UnsafeMutablePointer<Float>.allocate(capacity: SystemAudioTap.maxBlockFrames * channels)
+    let buffer = UnsafeMutablePointer<Float>.allocate(capacity: BlockQueue.maxFrames * channels)
     defer { buffer.deallocate() }
     let deadline = Date().addingTimeInterval(seconds)
     while Date() < deadline {

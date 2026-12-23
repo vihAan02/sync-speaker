@@ -27,7 +27,7 @@
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>SyncSpeaker captures what this Mac plays (AirPlay and Music) so all your speakers can play it in sync.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>SyncSpeaker listens for short calibration chirps to measure speaker spacing and sync.</string>
+	<string>SyncSpeaker plays the sound of a console or TV connected to this Mac, and listens for short calibration chirps to measure speaker spacing and sync.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>SyncSpeaker controls Music.app playback from the web remote.</string>
 	<key>NSLocalNetworkUsageDescription</key>

@@ -1,8 +1,9 @@
+import CoreAudio
 import Foundation
 
 // Usage:
 //   SyncSpeaker                                       menu-bar app (role chosen in the menu)
-//   SyncSpeaker --role leader [--source tap|tone|tone71] [--web-root DIR] [--volume 0...1]
+//   SyncSpeaker --role leader [--source tap|tone|tone71|INPUT] [--web-root DIR] [--volume 0...1]
 //   SyncSpeaker --role follower [--leader-host HOST]
 //   SyncSpeaker --capture-test SECONDS OUT.wav        record the system tap to a WAV (diagnostic)
 
@@ -27,10 +28,13 @@ if let seconds = option("--capture-test").flatMap(Double.init), let path = optio
 } else if let role = option("--role").flatMap(NodeRole.init(rawValue:)) {
     // Headless node for scripted runs and testing.
     setvbuf(stdout, nil, _IOLBF, 0)
+    let source = option("--source").flatMap(LeaderSource.Kind.init(name:))
+    if let name = option("--source"), source == nil {
+        fail("no sound input called \(name); there is \(AudioObjectID.inputs().map(\.input.name))")
+    }
     let runner = NodeRunner(settings: SettingsStore(volumeOverride: option("--volume").flatMap(Double.init)))
     do {
-        try runner.start(role: role, source: option("--source").flatMap(LeaderSource.Kind.init(rawValue:)) ?? .systemTap,
-                         leaderHost: option("--leader-host"), webRoot: option("--web-root"))
+        try runner.start(role: role, source: source, leaderHost: option("--leader-host"), webRoot: option("--web-root"))
     } catch {
         fail("failed to start: \(error)")
     }

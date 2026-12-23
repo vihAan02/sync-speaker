@@ -354,7 +354,7 @@ scripts/build-app.sh</code></pre>
     <section id="play">
       <header>
         <h2>Play music</h2>
-        <p>Use whichever is easier. Both come out of every speaker.</p>
+        <p>Use whichever is easier. All of them come out of every speaker.</p>
       </header>
       <div class="split">
         <div class="panel">
@@ -369,6 +369,12 @@ scripts/build-app.sh</code></pre>
           <p>In Safari on your phone, open <code>http://&lt;Mac A's local hostname&gt;:8080</code>. On Mac A you can also click <span class="path">Open Web UI</span> in the menu.</p>
           <p class="caption">Play, pause, skip, search your library, and pick playlists in Music.app on Mac A. Tip: Share › Add to Home Screen.</p>
         </div>
+      </div>
+      <div class="panel">
+        <span class="chip a" style="justify-self:start">Mac A</span>
+        <h3>A console, or a TV's own apps</h3>
+        <p>Connect it to Mac A: a console with an HDMI capture card that passes the picture on to the TV, a TV with a cable from its headphone output to the line in of a USB sound adapter. Then pick it in the remote's <span class="path">Speakers</span> tab, under <strong>Sound from</strong>, and allow <strong>Microphone</strong> on Mac A the first time.</p>
+        <p class="caption">The sound comes about 70 ms late with one Mac and 120 ms with several. Phones and tablets in a browser need about 280 ms, which is late for games. Pick <strong>What … plays</strong> to go back to music.</p>
       </div>
     </section>
 
@@ -475,6 +481,10 @@ scripts/build-app.sh</code></pre>
         <div class="fix">
           <h3>"… can't play along yet"</h3>
           <p>That Mac runs an older SyncSpeaker. Install the same version there as on Mac A.</p>
+        </div>
+        <div class="fix">
+          <h3>A console or TV isn't listed, or stays silent</h3>
+          <p>Its adapter or capture card has to appear in <span class="path">System Settings<i>›</i>Sound<i>›</i>Input</span> on Mac A. Capture cards can't record copy-protected HDMI: on a PS5, turn off <em>Enable HDCP</em> in the HDMI settings. Streaming apps stay protected, so take their sound from the TV's headphone output.</p>
         </div>
         <div class="fix">
           <h3>A phone or TV browser goes silent</h3>

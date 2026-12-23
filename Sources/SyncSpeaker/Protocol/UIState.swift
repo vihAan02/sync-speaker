@@ -31,6 +31,13 @@ struct UIState: Codable, Equatable {
         var device: OutputDevice
     }
 
+    /// A sound input of the leader Mac to play from: a line in, a USB sound adapter or an HDMI capture card, with a
+    /// console or a TV on it.
+    struct SoundInput: Codable, Equatable {
+        var uid: String
+        var name: String
+    }
+
     struct Room: Codable, Equatable {
         var speakers: [SpeakerID: Vec2]
         var listener: Vec2?
@@ -84,6 +91,10 @@ struct UIState: Codable, Equatable {
     var masterVolume: Double
     var music: Music
     var capture: Capture
+    /// The sound input being played; nil when it is what the Mac plays.
+    var input: SoundInput?
+    /// Missing from leaders that don't have it yet.
+    var inputs: [SoundInput]?
     var calibration: Calibration
 }
 
@@ -97,6 +108,7 @@ struct UICommand: Codable {
     var band: [Double]?
     /// For `addOutput`, as in `UIState.AvailableOutput`.
     var host: String?
+    /// Also the input for `soundInput`; without it, what the Mac plays.
     var device: String?
 }
 
