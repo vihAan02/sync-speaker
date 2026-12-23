@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Stand-in keychain
+case "$1 ${2:-}" in
+  "find-identity "*) [[ -n "${FAKE_DEVID:-}" ]] && echo '  1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Developer ID Application: Test (TESTTEAM12)"'; echo '  2) BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB "Apple Development: test (XXXXXXXXXX)"';;
+  "find-certificate "*) [[ -n "${FAKE_NOCERT:-}" ]] && exit 44; cat $FAKE/cert.pem;;
+  "cms "*) cat "${@[-1]}";;
+esac

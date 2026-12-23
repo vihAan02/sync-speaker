@@ -1,0 +1,19 @@
+ok   /speaker leads to the page  ([307,"/speaker.html"])
+ok   QR code  (3933)
+ok   names guessed
+ok   joined with roles  (A:Living Room Mac:mac:sideLeft B:iPhone:phone:sideRight C:TV:tv:stereo)
+ok   in step by their own account  (0.064 0.00 / 0.067 0.07 / 0.084 0.06)
+ok   phone lines up with the Mac  (0.05 0.05 0.05 0.04 0.04)
+ok   TV lines up (front is 12 ms ahead of the sides)  (-11.87 -12.00 -12.00 -12.01 -12.02 487.97 -11.36 -11.99 -12.00 -12.01 -12.02)
+ok   TV keeps left and right apart
+ok   blocks join without gaps
+ok   no underruns or resyncs in 8 s  (since joining: 0/0 0/2 0/0)
+ok   phone plays only its band (1 kHz click is out of range)  (["0.0030","0.0030","0.0030","0.0030","0.0030"])
+ok   and in range it is back  (["0.249","0.249","0.249","0.249","0.249"])
+ok   phone shows what it plays
+ok   identify chirps on the phone  (1)
+ok   says so when the Mac is gone  (Can’t reach the Mac. Retrying…)
+ok   comes back by itself with its role  (A:Living Room Mac B:iPhone C:TV)
+ok   Stop leaves
+ok   closing the page leaves
+ok   no script errors  ([])

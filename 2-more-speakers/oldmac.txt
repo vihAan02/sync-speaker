@@ -1,0 +1,3 @@
+ok   old version is flagged, not played to  ([["Old Mac"],1])
+ok   leader keeps playing
+ok   note goes away with it

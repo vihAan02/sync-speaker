@@ -1,0 +1,7 @@
+#!/bin/zsh
+case "$1" in
+  notarytool) echo "notarytool $2" >> $FAKE/calls; case $2 in history) [[ -z "${FAKE_NOCRED:-}" ]] || { echo "Error: No Keychain password item found for profile" >&2; exit 1 };; submit) [[ -f "$3" ]] || exit 2; echo "{\"id\":\"1\",\"status\":\"${FAKE_STATUS:-Accepted}\"}";; log) echo '{"issues":[{"message":"The signature does not include a secure timestamp."}]}';; esac;;
+  stapler) echo "stapler $2" >> $FAKE/calls; touch "$3/Contents/CodeResources"; echo "The staple and validate action worked!";;
+  devicectl) echo "devicectl $*" >> $FAKE/calls; [[ "$2" == list ]] && { cp "$FAKE/devices.json" "${@[-1]}" } || true;;
+  *) exec /usr/bin/xcrun "$@";;
+esac

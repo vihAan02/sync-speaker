@@ -1,0 +1,11 @@
+oldold ok both locked · ok in step (0.042/0.032) · ok clock (0.0115ms) · ok buffer (252/244) · ok phone gets state (4) · ok ui pushes (59) · ok calibration result ({"status":"done","baselineMeters":0,"message":"Follower trim adjusted","residualMs":0.4999999982598924}) · ok trim reached follower (0.4999999982598924)
+newnew ok both locked · ok in step (0.041/0.033) · ok clock (0.0111ms) · ok buffer (252/254) · ok phone gets state (4) · ok ui pushes (57) · ok calibration result ({"message":"Follower trim adjusted","residualMs":0.4999999982598924,"status":"done","baselineMeters":0}) · ok trim reached follower (0.4999999982598924)
+oldnew ok both locked · ok in step (0.042/0.025) · ok clock (0.0128ms) · ok buffer (248/250) · ok phone gets state (4) · ok ui pushes (57) · ok calibration result ({"residualMs":0.4999999982598924,"baselineMeters":0,"status":"done","message":"Follower trim adjusted"}) · ok trim reached follower (0.4999999982598924)
+newold ok both locked · ok in step (0.042/0.036) · ok clock (0.0084ms) · ok buffer (255/251) · ok phone gets state (4) · ok ui pushes (58) · ok calibration result ({"residualMs":0.4999999982598924,"status":"done","message":"Follower trim adjusted","baselineMeters":0}) · ok trim reached follower (0.4999999982598924)
+oldfix ok both locked · ok in step (0.041/0.032) · ok clock (0.0065ms) · ok buffer (255/247) · ok phone gets state (4) · ok ui pushes (57) · ok calibration result ({"message":"Follower trim adjusted","baselineMeters":0,"residualMs":0.4999999982598924,"status":"done"}) · ok trim reached follower (0.4999999982598924) · ok reconnected (0.029816204173891005)
+newfix ok both locked · ok in step (0.042/0.037) · ok clock (0.0158ms) · ok buffer (246/248) · ok phone gets state (4) · ok ui pushes (57) · ok calibration result ({"message":"Follower trim adjusted","residualMs":0.4999999982598924,"status":"done","baselineMeters":0}) · ok trim reached follower (0.4999999982598924) · ok reconnected (0.007849154653136535)
+oldold against newnew: 114 lines, identical
+oldold against oldnew: 114 lines, identical
+oldold against newold: 114 lines, identical
+oldfix against newfix: 115 lines, identical
+exit 0

@@ -1,0 +1,10 @@
+// sheet.mjs out.png height "label=file[@from-to]" ... : puts pictures side by side, with captions, for a PR. from-to: only these rows of pixels.
+import { chrome } from "./chrome.mjs"; import { readFileSync } from "node:fs"; const [out, height, ...items] = process.argv.slice(2), b = await chrome();
+const cells = items.map((i) => {
+  const k = i.lastIndexOf("="), [f, rows] = i.slice(k + 1).split("@"), d = readFileSync(f), png = f.endsWith("png"), url = `data:image/${png ? "png" : "jpeg"};base64,${d.toString("base64")}`;
+  if (!rows) return `<figure><img src="${url}" style="height:${height}px"><figcaption>${i.slice(0, k)}</figcaption></figure>`;
+  const [from, to] = rows.split("-").map(Number), z = height / (to - from), w = d.readUInt32BE(16), h = d.readUInt32BE(20);
+  return `<figure><div style="height:${height}px;width:${w * z}px;overflow:hidden;border-radius:10px"><img src="${url}" style="height:${h * z}px;margin-top:${-from * z}px"></div><figcaption>${i.slice(0, k)}</figcaption></figure>`;
+}).join("");
+const p = await b.page(`data:text/html,<body></body>`, { width: 4000, height: 2000, scale: 1 }); await p.js(`document.documentElement.innerHTML = ${JSON.stringify(`<style>body{margin:0;background:#dfe5ec;font:500 20px system-ui,Helvetica,sans-serif;color:#0f1c38}main{display:inline-flex;gap:28px;padding:28px;align-items:flex-start}figure{margin:0}img{display:block;border-radius:10px}figcaption{margin-top:12px;text-align:center;max-width:none}</style><main>${cells}</main>`)}`);
+await p.js("Promise.all([...document.images].map((i) => i.decode()))"); const r = await p.js("(() => { const r = document.querySelector('main').getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(r.width), height: Math.ceil(r.height), scale: 1 }; })()"); const { data } = await p.cdp("Page.captureScreenshot", { format: "png", clip: r, captureBeyondViewport: true }); (await import("node:fs")).writeFileSync(out, Buffer.from(data, "base64")); console.log(out, r.width, r.height); b.kill(); process.exit(0);

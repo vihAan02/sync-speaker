@@ -1,0 +1,12 @@
+import { readFileSync, readdirSync, existsSync } from "node:fs"; import { join } from "node:path"; import { inflateSync } from "node:zlib";
+const [a, b] = process.argv.slice(2);
+function px(file) { const d = readFileSync(file); let o = 8, w, h, ct, idat = []; while (o < d.length) { const n = d.readUInt32BE(o), t = d.toString("latin1", o + 4, o + 8), c = d.subarray(o + 8, o + 8 + n); if (t === "IHDR") { w = c.readUInt32BE(0); h = c.readUInt32BE(4); ct = c[9]; } if (t === "IDAT") idat.push(c); o += n + 12; } const bpp = ct === 6 ? 4 : 3, raw = inflateSync(Buffer.concat(idat)), st = w * bpp, out = Buffer.alloc(st * h); for (let y = 0; y < h; y++) { const f = raw[y * (st + 1)]; for (let x = 0; x < st; x++) { const v = raw[y * (st + 1) + 1 + x], l = x >= bpp ? out[y * st + x - bpp] : 0, u = y ? out[(y - 1) * st + x] : 0, ul = x >= bpp && y ? out[(y - 1) * st + x - bpp] : 0; let p = 0; if (f === 1) p = l; else if (f === 2) p = u; else if (f === 3) p = (l + u) >> 1; else if (f === 4) { const q = l + u - ul, pa = Math.abs(q - l), pb = Math.abs(q - u), pc = Math.abs(q - ul); p = pa <= pb && pa <= pc ? l : pb <= pc ? u : ul; } out[y * st + x] = v + p; } } return { w, h, bpp, out }; }
+let same = 0, bad = 0;
+for (const f of readdirSync(a).sort()) {
+  if (!existsSync(join(b, f))) { console.log("missing", f); bad++; continue; }
+  const A = readFileSync(join(a, f)), B = readFileSync(join(b, f));
+  if (A.equals(B)) { same++; continue; }
+  if (f.endsWith(".png")) { const p = px(join(a, f)), q = px(join(b, f)); if (p.w !== q.w || p.h !== q.h) { console.log("size", f); bad++; continue; } let n = 0, max = 0, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (let i = 0; i < p.out.length; i += p.bpp) { let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(p.out[i + k] - q.out[i + k])); if (d) { n++; max = Math.max(max, d); const j = i / p.bpp, x = j % p.w, y = (j / p.w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } } if (!n) { same++; continue; } console.log(`diff ${f}: ${n} px, max ${max}, box ${x0},${y0}-${x1},${y1}`); bad++; }
+  else { console.log(`diff ${f}`); const la = A.toString().split("\n"), lb = B.toString().split("\n"); let shown = 0; for (let i = 0; i < Math.max(la.length, lb.length) && shown < 3; i++) if (la[i] !== lb[i]) { console.log(`   - ${la[i]}\n   + ${lb[i]}`); shown++; } bad++; }
+}
+console.log(`${same} identical, ${bad} different`);

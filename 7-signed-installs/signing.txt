@@ -1,0 +1,22 @@
+== certificate
+Built build/SyncSpeaker.app, signed by Apple Development: …
+Built build/SyncSpeaker.app, signed by Apple Development: …
+different programs: yes
+requirement of build 1: identifier "dev.syncspeaker.mac" and anchor apple generic and certificate leaf[subject.CN] = "Apple Development: …" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */
+build 2 meets it: yes, macOS keeps the permissions
+flags=0x10000(runtime)
+== adhoc
+Built build/SyncSpeaker.app, signed ad hoc: macOS asks for its permissions again after every build
+Built build/SyncSpeaker.app, signed ad hoc: macOS asks for its permissions again after every build
+different programs: yes
+requirement of build 1: cdhash H"fae9ab9526ee709ea1bbc002575b4666a8a7a0db"
+build 2 meets it: no, macOS asks again
+flags=0x2(adhoc)
+== the signed app starts (stops at the unknown input, before anything opens)
+no sound input called nope; there is []
+exit 1
+	[Key] com.apple.security.automation.apple-events
+	[Key] com.apple.security.device.audio-input
+AppIcon.icns
+Assets.car
+web

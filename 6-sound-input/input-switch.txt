@@ -1,0 +1,12 @@
+ok   an input that isn't there is refused  ({"reply":{"error":{"_0":"That input isn't connected anymore"}}})
+ok   its delay can be raised  (150)
+ok   back to what the Mac plays, with that delay as it was  (300 ms)
+ok   and to the input again: each keeps its own delay  (150)
+ok   lowest setting means as short as possible  (120)
+ok   unplugged: says so, stays picked, plays nothing else  (Test HDMI Capture isn't connected)
+ok   plugged back in: plays again by itself  (2.0 s)
+ok   44.1 kHz mono works, still in step  (A 120.0 ms, 120.0 to 120.0, 20 bursts; B 120.0 ms, 120.0 to 120.0, 20 bursts)
+ok   remembered when the leader restarts  (Test HDMI Capture)
+ok   starting without it: runs, and says what is missing  (Test HDMI Capture isn't connected)
+ok   and starts when it appears
+ok   status line names the input  (Test HDMI Capture: off (Test HDMI Capture isn't connected))

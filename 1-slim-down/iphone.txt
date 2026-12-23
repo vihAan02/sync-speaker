@@ -1,0 +1,8 @@
+diff log.txt
+   - owner Optional(SyncProtocol.SpeakerID.a) nil
+   + owner Optional(SyncSpeakerPhone.SpeakerID.a) nil
+   - owner Optional(SyncProtocol.SpeakerID.a) nil
+   + owner Optional(SyncSpeakerPhone.SpeakerID.a) nil
+   - owner Optional(SyncProtocol.SpeakerID.a) nil
+   + owner Optional(SyncSpeakerPhone.SpeakerID.a) nil
+35 identical, 1 different

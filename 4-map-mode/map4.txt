@@ -1,0 +1,24 @@
+MacBook Pro 14  from 0 deg:   0.5 m: 6/6 ( 1%)  1.0 m: 6/6 ( 7%)  2.0 m: 6/6 ( 9%)  3.0 m: 2/6 ( 1%)  4.0 m: 1/6 (13%)
+MacBook Pro 14  from 40 deg:   0.5 m: 6/6 ( 4%)  1.0 m: 6/6 ( 8%)  2.0 m: 6/6 ( 9%)  3.0 m: 3/6 (16%)  4.0 m: 0/6
+MacBook Pro 14  from 60 deg:   0.5 m: 6/6 ( 2%)  1.0 m: 6/6 (13%)  2.0 m: 1/6 ( 9%)  3.0 m: 0/6  4.0 m: 0/6
+MacBook Air 13  from 0 deg:   0.5 m: 6/6 ( 2%)  1.0 m: 6/6 ( 2%)  2.0 m: 6/6 (13%)  3.0 m: 2/6 ( 5%)  4.0 m: 1/6 ( 2%)
+MacBook Air 13  from 40 deg:   0.5 m: 6/6 ( 5%)  1.0 m: 6/6 ( 4%)  2.0 m: 4/6 ( 9%)  3.0 m: 1/6 ( 0%)  4.0 m: 1/6 (24%)
+MacBook Air 13  from 60 deg:   0.5 m: 6/6 ( 2%)  1.0 m: 6/6 (14%)  2.0 m: 0/6  3.0 m: 0/6  4.0 m: 0/6
+27in monitor    from 0 deg:   0.5 m: 6/6 ( 1%)  1.0 m: 6/6 ( 2%)  2.0 m: 6/6 ( 3%)  3.0 m: 6/6 ( 7%)  4.0 m: 5/6 ( 5%)
+27in monitor    from 40 deg:   0.5 m: 6/6 ( 1%)  1.0 m: 6/6 ( 7%)  2.0 m: 6/6 ( 8%)  3.0 m: 6/6 (10%)  4.0 m: 3/6 (19%)
+27in monitor    from 60 deg:   0.5 m: 6/6 ( 1%)  1.0 m: 6/6 ( 2%)  2.0 m: 5/6 (15%)  3.0 m: 2/6 ( 4%)  4.0 m: 1/6 (14%)
+two at once: ["A at -0.61, -2.04", "B at 0.61, -2.02"]
+ok   no app: no window
+ok   off: no window
+ok   fills the built-in screen, menu bar included (0.0, 0.0, 1512.0, 982.0)
+ok   can take keys
+ok   keeps the display on
+ok   same speaker: same window
+ok   other keys do nothing
+ok   Esc closes
+ok   stays closed
+ok   display may sleep again
+ok   opens again next time
+ok   click closes
+ok   new letter opens
+ok   map mode off closes

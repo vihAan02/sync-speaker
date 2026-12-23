@@ -1,0 +1,4 @@
+ok   changes are visible within 70 ms  (0/25 outdated)
+ok   timing moved during calibration  ([8.272076751582036,2.299826397267779])
+ok   again at once: same  ([8.2704000039118,2.2847782363069333])
+ok   a Mac leaves during calibration  ({"status":"failed","message":"C: disconnected"})

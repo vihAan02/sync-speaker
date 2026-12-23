@@ -1,0 +1,6 @@
+// When do dropouts happen? node drops.mjs PORT SOURCE SECONDS [rate ch]
+import { cluster, sleep } from "./lib.mjs"; import { writeFileSync } from "node:fs";
+const [port, source, sec, rate = 48000, ch = 2] = process.argv.slice(2); const c = cluster(Number(port)); const file = `${import.meta.dirname}/dump/input-${port}`; writeFileSync(file, `${rate} ${ch}`);
+const L = c.leader(["--source", source], { SS_INPUT: file }); const t0 = Date.now(); let last = "", min = 1e9, s; const at = () => ((Date.now() - t0) / 1000).toFixed(2); const clock = () => new Date().toISOString().slice(17, 23);
+while (Date.now() - t0 < sec * 1000) { s = await c.state(); const p = s.speakers?.[0]?.playout; if (p) { const k = `${p.underruns}/${p.resyncs}`; if (at() > 3) min = Math.min(min, p.bufferMs); if (k !== last) console.log(`${clock()} ${source}@${port} t=${at()} underruns/resyncs ${k} err ${p.errorMs.toFixed(2)} ppm ${p.ratioPpm.toFixed(0)} buffer ${p.bufferMs.toFixed(1)} latency ${s.effectiveLatencyMs} dropped ${s.capture.dropped}`); last = k; } await sleep(50); }
+console.log(`${source}@${port} END ${last} smallest buffer after 3 s: ${min.toFixed(1)} ms, output latency ${s.speakers[0].playout.outputLatencyMs.toFixed(1)}`); await c.stop(); process.exit(0);

@@ -1,0 +1,17 @@
+ok   alone: stereo  (MacBook Pro Speakers)
+ok   TV offered  ([{"host":"leader","hostName":"Living Room Mac","device":{"name":"Test TV","kind":"tv","uid":"test-tv-37557"}}])
+ok   TV is main, Mac plays effects  (A:MacBook Pro Speakers:effects B:Test TV:stereo)
+ok   nothing left to add
+ok   TV plays left and right separately  ([2,2,-500.003])
+ok   Mac plays the clicks as effects, both sides, half level  ([4,"0.250","0.499"])
+ok   with a TV: Macs go around  (A:sideLeft B:stereo C:sideRight D:effects)
+ok   second Mac's TV  (A:sideLeft B:stereo C:sideRight D:effects E:stereo)
+ok   muted while measuring  (Measuring speaker C (1 of 4)…)
+ok   calibrated  (4 speakers lined up)
+ok   hidden latencies found within 0.1 ms  (A:0.00 B:119.00 C:4.30 D:-1.12 E:78.48)
+ok   measuring again changes nothing  (A:0.00 B:119.00 C:4.28 D:-1.12 E:78.48)
+ok   latency setting untouched  (300)
+ok   shared delay rises to what the slowest TV needs  (200)
+ok   no dropouts at that delay  (A:0>0 148ms B:0>0 29ms C:0>0 143ms D:0>0 151ms E:0>0 71ms)
+ok   TV removed  (["A:sideLeft C:sideRight D:effects E:stereo",[{"device":{"kind":"tv","uid":"test-tv-37557","name":"Test TV"},"host":"leader","hostName":"Living Room Mac"}]])
+ok   its Mac leaves with its TV

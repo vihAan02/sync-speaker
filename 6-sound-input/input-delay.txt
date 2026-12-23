@@ -1,0 +1,7 @@
+ok   an unknown input stops with a message  (no sound input called nope; there is [])
+ok   plays the input  (Test HDMI Capture, 48000 Hz, -120 dB)
+ok   one Mac: as short as its speakers allow  (set to 70 ms, measured 70.0 ms, 70.0 to 70.1, 16 bursts)
+ok   one Mac: no dropouts in 10 s  ([[0,0]])
+ok   two Macs: still short  (set to 120 ms, measured A 120.1 ms, 120.0 to 120.1, 36 bursts; B 120.1 ms, 120.0 to 120.1, 36 bursts)
+ok   two Macs: in step  (0.001 ms apart)
+ok   two Macs: no dropouts in 20 s  ([[0,0],[0,0]])

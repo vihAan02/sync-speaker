@@ -1,0 +1,3 @@
+#!/bin/zsh
+# Stand-in: notes how it was asked to sign, then signs ad hoc for real
+echo "codesign $*" >> $FAKE/calls; a=("$@"); i=${a[(i)--sign]}; if (( i <= $#a )); then a[i+1]=-; a=(${a:#--timestamp}); fi; exec /usr/bin/codesign $a

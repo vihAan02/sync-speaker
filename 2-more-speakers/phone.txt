@@ -1,0 +1,6 @@
+ok   joined  (A:Living Room Mac:MacBook Pro Speakers:mac:left B:iPhone 18 Pro:Speaker:phone:right)
+ok   in step  ([0.0579356305146379,0.005586089706254449,0.09999999747378752,264.0575541110448])
+ok   right channel on the phone, lined up with the Mac's left  (["-0.036","-0.033"])
+ok   no dropouts  (0)
+ok   role change  (["stereo","effects"])
+ok   leaves when closed

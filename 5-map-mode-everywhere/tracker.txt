@@ -1,0 +1,24 @@
+ok   connected, map mode off ["A", "B", "C", "D"]
+ok   a TV and a phone are speakers too ["A:mac", "B:mac", "C:tv", "D:phone"]
+ok   switch off: nothing placed 
+ok   leader turns it on 
+ok   waits for good tracking 
+     first picture took 143 ms
+ok   placed at first sight 3 cm off
+ok   Mac A after walking past 1.9 cm off, turned 7° off
+ok   Mac B after walking past 1.6 cm off, turned 5° off
+ok   both found once, in the scan step 
+ok   a TV waits for a second viewpoint 
+ok   TV placed after a few steps 1.2 cm off, turned 1° off
+ok   another phone placed up close 0.1 cm off, turned 5° off
+ok   leader has the same distance between them 1.94 m
+ok   everything found without a tap 
+ok   a tap wins over the camera 
+ok   a moved Mac is followed 3.1 cm off
+ok   connection lost 
+ok   map mode comes back with it 
+ok   and stays 
+ok   switching it on again looks for all Macs 1.6 cm off
+ok   listening ends it 
+ok   and stops moving speakers 
+all good

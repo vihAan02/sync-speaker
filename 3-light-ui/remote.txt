@@ -1,0 +1,14 @@
+ok   TV offered
+ok   summary
+ok   TV added  (sideLeft,sideRight,effects,stereo)
+ok   role picked
+ok   preset  ({"gain":1,"punch":0,"highHz":20000,"delaySeconds":0,"lowHz":4000,"mix":[[0.5,0.5],[0.5,0.5]],"role":"band"})
+ok   range slider  ([3600,20000])
+ok   level  (0.97)
+ok   timing  (42.5)
+ok   back to automatic
+ok   TV removed
+ok   latency
+ok   room described  (Room map. Speaker A at -0.7, 0.0 m, Front left, 0.0 ms, 0.0 dB. Speaker B at 0.7, 0.0 m, Front right, 0.0 ms, 0.0 dB. Speaker C at -1.5, 1.6 m, Side left, 12.0 ms, 0.0 dB. Speaker E at 1.5, 1.6 m, Side right, 12.0 ms, 0.0 dB.)
+ok   no sideways scrolling
+ok   no script errors  ([])

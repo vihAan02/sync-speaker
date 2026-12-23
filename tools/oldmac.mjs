@@ -1,0 +1,5 @@
+// A Mac that still runs the version from the main branch tries to join. Needs compare/network/build.sh first.
+import { cluster, sleep, report } from "./lib.mjs"; import { spawn } from "node:child_process"; const port = 18250;
+const c = cluster(port), R = []; c.leader(["--source", "tone"]); await sleep(1500); const old = spawn("compare/network/bin/ssold", ["--role", "follower"], { stdio: "ignore", env: { ...process.env, SS_NAME: "Old Mac", SS_PORT: String(port), SS_TYPE: `_ss${port}._tcp`, SS_LOG: "/dev/null" } }); process.on("exit", () => old.kill());
+let s = await c.until((s) => s.outdated.length === 1, 12000); R.push(["old version is flagged, not played to", s.outdated.length === 1 && s.speakers.length === 1, [s.outdated, s.speakers.length]]); await sleep(2000); s = await c.state(); R.push(["leader keeps playing", s.speakers[0].playout.locked && s.speakers[0].playout.underruns < 40]);
+old.kill(); s = await c.until((s) => s.outdated.length === 0, 6000); R.push(["note goes away with it", s.outdated.length === 0]); report(R); await c.stop(); process.exit(0);

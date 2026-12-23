@@ -1,0 +1,40 @@
+== no Developer ID certificate
+A release needs a "Developer ID Application" certificate, which comes with a paid Apple Developer account.
+For your own Macs you don't need one: use scripts/build-app.sh.
+exit 1
+== credentials not stored
+Error: No Keychain password item found for profile
+Store your credentials first: xcrun notarytool store-credentials syncspeaker
+exit 1
+== accepted
+Working copy of https://github.com/apple/swift-collections.git resolved at 1.6.0
+build/SyncSpeaker.app: replacing existing signature
+build/SyncSpeaker.app: valid on disk
+build/SyncSpeaker.app: satisfies its Designated Requirement
+Built build/SyncSpeaker.app, signed by 
+The staple and validate action worked!
+accepted, source=Notarized Developer ID
+Built build/SyncSpeaker-0.1.0.zip
+exit 0
+r/build/SyncSpeaker-0.1.0.zip
+notarytool history
+codesign --sign AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA --options runtime --timestamp
+codesign --verify --verbose=1 build/SyncSpeaker.app
+codesign -dvv build/SyncSpeaker.app
+notarytool submit
+stapler staple
+spctl --assess --type execute --verbose build/SyncSpeaker.app
+runs on: x86_64 arm64
+ticket inside the zip: yes
+== refused by Apple
+rendering chunks...
+✓ built in 633ms
+build/SyncSpeaker.app: replacing existing signature
+build/SyncSpeaker.app: valid on disk
+build/SyncSpeaker.app: satisfies its Designated Requirement
+Built build/SyncSpeaker.app, signed by 
+Apple didn't accept it:
+{"issues":[{"message":"The signature does not include a secure timestamp."}]}
+exit 1
+zip left behind: 0
+times stapled: 0

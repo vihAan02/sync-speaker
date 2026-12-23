@@ -1,0 +1,2 @@
+#!/bin/zsh
+echo "spctl $*" >> $FAKE/calls; echo "accepted, source=Notarized Developer ID"

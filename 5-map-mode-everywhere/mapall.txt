@@ -1,0 +1,18 @@
+ok   six speakers  (A:mac B:mac C:tv D:phone E:tablet F:tv)
+ok   off: no codes
+ok   the remote's switch turns it on for all  ([["A,C@Test TV"],["B"],[true,true,true]])
+ok   the leader's TV gets its own code  (["A,C@Test TV"])
+ok   the other Mac shows its own  (["B"])
+ok   phone: letter D, whole pixels per square, centered, room around it  ({"ok":true,"px":40,"left":56.5,"top":286,"w":280,"h":280,"W":393,"H":852,"letter":"D","border":4.2})
+ok   tablet: letter E, whole pixels per square, centered, room around it  ({"ok":true,"px":56,"left":296,"top":116,"w":588,"h":588,"W":1180,"H":820,"letter":"E","border":4.1})
+ok   tv: letter F, whole pixels per square, centered, room around it  ({"ok":true,"px":37,"left":571.5,"top":151.5,"w":777,"h":777,"W":1920,"H":1080,"letter":"F","border":4.1})
+ok   still playing in step  (0.05 0.06 0.05 0.07 0.04 0.01)
+ok   a tap closes the phone's
+ok   OK on a TV remote closes the TV's, and doesn't stop playback
+ok   and it stays closed
+ok   off for all
+ok   on again shows all again
+ok   a page that stops playing has no code
+ok   codes only for real letters
+ok   codes go away with the leader
+ok   no script errors  ([])

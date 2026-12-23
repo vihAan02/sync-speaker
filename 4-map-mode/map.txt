@@ -1,0 +1,9 @@
+ok   three Macs  (["A:mac","B:mac","C:mac"])
+ok   each Mac shows its own letter  ([["A"],["B"],["C"]])
+ok   the phone is told
+ok   off  ([["A","none"],["B","none"],["C","none"]])
+ok   playback untouched by three switches  ({"before":[[0,0],[0,0],[0,0]],"after":[[0,0],[0,0],[0,0]]})
+ok   ends when the phone is gone
+ok   a Mac that joins later shows it too  (["C"])
+ok   and a new one  (["D"])
+ok   followers stop when the leader is gone  ([["B","none","B","none","B","none"],["C","none"],["D","none"]])

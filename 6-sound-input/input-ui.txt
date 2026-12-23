@@ -1,0 +1,8 @@
+ok   the list offers the Mac and the input  (What Living Room Mac plays / Test HDMI Capture)
+ok   picking it switches the sound  (Test HDMI Capture, delay 70 ms)
+ok   says how late the sound is  (Sound from · 48.0 kHz · -6 dBFS · What Living Room Mac plays · Test HDMI Capture ·  · Played as soon as the speakers can, about 70 ms after it comes in.)
+ok   Play tab names it and hides the Music controls  (LIVE INPUT ·  · Test HDMI Capture ·  · Sound input of Living Room Mac ·  · 100)
+ok   a phone's browser can play it too  (delay 280 ms, 99 blocks scheduled, gaps 0 then 0)
+ok   unplugged: still picked, with the reason  (Sound from · Error · What Living Room Mac plays · Test HDMI Capture ·  · Test HDMI Capture isn't connected)
+ok   and back to the Mac  (70 ms)
+ok   no script errors  ([])

@@ -1,0 +1,33 @@
+// Leader with a TV, a second Mac and a Mac with its own TV: adding outputs, automatic roles, stereo vs. effects, removal, calibration.
+import { cluster, sleep, bursts, report } from "./lib.mjs"; import { execFileSync } from "node:child_process";
+const c = cluster(18210), R = []; 
+// [x, y, hidden latency s]; engines are numbered in the order they first played.
+const air = { "L.0": [0, 0, 0.002], "L.1": [2, 0, 0.121], "F1.0": [3, 1, 0.0063], "F2.0": [-2, 1.5, 0.0009], "F2.1": [-2, 3.5, 0.0805] };
+const env = { SS_TV: "1", SS_AIR: JSON.stringify(air) };
+const L = c.leader(["--source", "tone"], env); await sleep(2600); let s = await c.state();
+R.push(["alone: stereo", s.speakers.length === 1 && s.speakers[0].target.role === "stereo", s.speakers[0].device]);
+const out = s.availableOutputs.find((o) => o.device.kind === "tv"); R.push(["TV offered", !!out && s.availableOutputs.length === 1, s.availableOutputs]);
+const ui = await c.ws("/ws/ui"); const cmd = async (m, ms = 400) => { ui.send(JSON.stringify(m)); await sleep(ms); return c.state(); }; const by = (s, id) => s.speakers.find((x) => x.id === id);
+s = await cmd({ cmd: "addOutput", host: out.host, device: out.device.uid }, 1500); s = await c.until((s) => s.speakers.length === 2 && s.speakers.every((x) => x.playout.locked));
+R.push(["TV is main, Mac plays effects", by(s, "A").target.role === "effects" && by(s, "B").target.role === "stereo" && by(s, "B").kind === "tv" && by(s, "B").removable && !by(s, "A").removable, s.speakers.map((x) => `${x.id}:${x.device}:${x.target.role}`).join(" ")]);
+R.push(["nothing left to add", s.availableOutputs.length === 0]);
+await sleep(2500); const up = Number(execFileSync("python3", ["-c", "import time;print(time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)/1e6)"]).toString());
+let d = bursts(L.dump, up - 2000); const tv = d[1].sides, mac = d[0].sides;
+R.push(["TV plays left and right separately", tv[0].length >= 2 && tv[1].length >= 2 && Math.abs(Math.abs(tv[0][0].t - tv[1][0].t) % 1000 - 500) < 1, [tv[0].length, tv[1].length, +(tv[1][0].t - tv[0][0].t).toFixed(3)]]);
+R.push(["Mac plays the clicks as effects, both sides, half level", mac[0].length >= 3 && mac[0].length === mac[1].length && mac[0][1].peak > 0.15, [mac[0].length, mac[0][1].peak.toFixed(3), tv[0][0].peak.toFixed(3)]]);
+c.follower(1, { SS_AIR: env.SS_AIR }); await c.until((s) => s.speakers.length === 3); const F2 = c.follower(2, env); s = await c.until((s) => s.speakers.length === 4 && s.availableOutputs.length === 1 && s.speakers.every((x) => x.playout.locked));
+R.push(["with a TV: Macs go around", s.speakers.map((x) => x.target.role).join() === "sideLeft,stereo,sideRight,effects", s.speakers.map((x) => x.id + ":" + x.target.role).join(" ")]);
+const o2 = s.availableOutputs[0]; s = await cmd({ cmd: "addOutput", host: o2.host, device: o2.device.uid }); s = await c.until((s) => s.speakers.length === 5 && s.speakers.every((x) => x.connected && x.playout.locked));
+R.push(["second Mac's TV", s.speakers[4]?.kind === "tv" && s.speakers[4].playout.locked, s.speakers.map((x) => x.id + ":" + x.target.role).join(" ")]);
+const phone = await c.ws("/ws/phone"); const pos = { A: air["L.0"], B: air["L.1"], C: air["F1.0"], D: air["F2.0"], E: air["F2.1"] };
+for (const [id, p] of Object.entries(pos)) phone.send(JSON.stringify({ anchor: { _0: { speaker: id, position: [p[0], 1, p[1]] } } })); await sleep(300);
+s = await cmd({ cmd: "calibrateSync" }, 500); R.push(["muted while measuring", s.calibration.status === "running", s.calibration.message]); await cmd({ cmd: "calibrateSync" });
+s = await c.until((s) => s.calibration.status !== "running", 30000); const first = s.calibration; const again = c.ws ? cmd({ cmd: "calibrateSync" }, 0) : 0; await again; await sleep(120); s = await c.state(); R.push(["calibrated", first.status === "done", first.message]);
+const want = { A: 0, B: 119, C: 4.3, D: -1.1, E: 78.5 }; R.push(["hidden latencies found within 0.1 ms", Object.entries(want).every(([k, v]) => Math.abs(by(s, k).trimMs - v) < 0.1), s.speakers.map((x) => x.id + ":" + x.trimMs.toFixed(2)).join(" ")]);
+s = await cmd({ cmd: "calibrateSync" }, 500); s = await c.until((s) => s.calibration.status !== "running", 30000); R.push(["measuring again changes nothing", Object.entries(want).every(([k, v]) => Math.abs(by(s, k).trimMs - v) < 0.12), s.speakers.map((x) => x.id + ":" + x.trimMs.toFixed(2)).join(" ")]);
+delete air["F2.1"]; R.push(["latency setting untouched", s.effectiveLatencyMs === 300, s.effectiveLatencyMs]);
+s = await cmd({ cmd: "playoutLatency", value: 60 }, 900); R.push(["shared delay rises to what the slowest TV needs", s.playoutLatencyMs === 60 && s.effectiveLatencyMs >= 160 && s.effectiveLatencyMs <= 260, s.effectiveLatencyMs]);
+await sleep(1500); const u0 = (await c.state()).speakers.map((x) => x.playout.underruns); await sleep(2500); s = await c.state(); R.push(["no dropouts at that delay", s.speakers.every((x, i) => x.playout.underruns === u0[i]), u0.map((u, i) => `${s.speakers[i].id}:${u}>${s.speakers[i].playout.underruns} ${s.speakers[i].playout.bufferMs.toFixed(0)}ms`).join(" ")]);
+s = await cmd({ cmd: "removeSpeaker", speaker: "B" }, 600); R.push(["TV removed", s.speakers.length === 4 && s.availableOutputs.length === 1, [s.speakers.map((x) => x.id + ":" + x.target.role).join(" "), s.availableOutputs]]);
+F2.kill(); s = await c.until((s) => s.speakers.length === 2, 4000); R.push(["its Mac leaves with its TV", s.speakers.map((x) => x.target.role).join() === "left,right"]);
+report(R); await c.stop(); process.exit(0);

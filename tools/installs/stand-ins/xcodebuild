@@ -1,0 +1,3 @@
+#!/bin/zsh
+echo "xcodebuild $*" >> $FAKE/calls; [[ -n "${FAKE_BUILDFAIL:-}" ]] && { echo 'error: Failed Registering Bundle Identifier: The app identifier "dev.syncspeaker.phone" cannot be registered to your development team because it is not available.'; exit 65; }
+a=build/phone/Build/Products/Release-iphoneos/SyncSpeakerPhone.app; mkdir -p $a; echo '<?xml version="1.0"?><plist version="1.0"><dict><key>ExpirationDate</key><date>2027-01-05T18:30:00Z</date></dict></plist>' > $a/embedded.mobileprovision

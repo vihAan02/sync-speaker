@@ -1,0 +1,39 @@
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test linkFramePrefix() passed after 0.009 seconds.
+✔ Test phoneSpatialModeRoundTrip() passed after 0.009 seconds.
+✔ Test controlMessagesUseReadableJSON() passed after 0.009 seconds.
+✔ Test gapAdvancesFrameIndex() passed after 0.010 seconds.
+✔ Test overlayStartsAtScheduledClusterTime() passed after 0.009 seconds.
+✔ Test clockPacketRoundTrip() passed after 0.009 seconds.
+✔ Test chunkerProducesContiguousFixedChunks() passed after 0.010 seconds.
+✔ Test phoneMessageShape() passed after 0.013 seconds.
+✔ Test audioChunkRoundTrip() passed after 0.013 seconds.
+✔ Suite WireFormatTests passed after 0.079 seconds.
+✔ Test mapRoundTrips() passed after 0.069 seconds.
+✔ Test latencyChangeResyncsQuickly() passed after 0.079 seconds.
+✔ Test epochChangeResetsTimeline() passed after 0.079 seconds.
+✔ Test producesMapQuickly() passed after 0.069 seconds.
+✔ Test channelRoutingSelectsSourceChannel() passed after 0.079 seconds.
+✔ Test offCenterListenerAlignsArrivals() passed after 0.066 seconds.
+✔ Test standingOnSpeakerAxisGoesMonoWithHysteresis() passed after 0.066 seconds.
+✔ Test centeredListenerIsNeutral() passed after 0.066 seconds.
+✔ Test noListenerKeepsNeutralRouting() passed after 0.066 seconds.
+✔ Test turningAroundSwapsChannels() passed after 0.066 seconds.
+✔ Test handHeldPhoneOffsetsHeadBehindPhone() passed after 0.066 seconds.
+✔ Test extrapolatesAcrossShortGaps() passed after 0.079 seconds.
+✔ Test oneEuroSmoothsJitterButFollowsMotion() passed after 0.076 seconds.
+✔ Suite RenderPlannerTests passed after 0.090 seconds.
+✔ Test convergesUnderWiFiJitter(seed:) with 5 test cases passed after 0.090 seconds.
+✔ Suite ClockEstimatorTests passed after 0.100 seconds.
+✔ Test spatialDelayIsSlewLimited() passed after 0.217 seconds.
+✔ Test convertsSampleRates() passed after 0.334 seconds.
+✔ Test recoversCaptureRateFromJitteryTimestamps() passed after 0.450 seconds.
+✔ Suite StreamTimestamperTests passed after 0.451 seconds.
+✔ Test detectsFractionalArrival() passed after 0.717 seconds.
+✔ Test upAndDownChirpsAreDistinguishable() passed after 0.723 seconds.
+✔ Test solvesDistanceAndLatencyEndToEnd() passed after 3.373 seconds.
+✔ Suite CalibrationTests passed after 3.373 seconds.
+✔ Test locksAndTracksDriftingOutputClock() passed after 7.673 seconds.
+✔ Suite PlayoutEngineTests passed after 7.674 seconds.
+✔ Test run with 30 tests in 6 suites passed after 7.674 seconds.

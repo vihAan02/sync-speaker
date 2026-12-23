@@ -1,0 +1,2 @@
+ok   no extra dropouts while switching  ({"quiet":[[0,0,0],[0,0,0]],"busy":[[0,0,0],[0,0,0]]})
+ok   still locked  (["0.060","0.059","0.056"])

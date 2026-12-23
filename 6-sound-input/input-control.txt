@@ -1,0 +1,6 @@
+# node drops.mjs 18310 "Test HDMI Capture" 50 and node drops.mjs 18320 tone 50, both at once, while other apps kept the Mac at a load of 10 to 26
+23.405 Test HDMI Capture@18310 t=0.48 underruns/resyncs 0/0 err 0.00 ppm 0 buffer 0.0 latency 40 dropped 0
+23.408 tone@18320 t=0.48 underruns/resyncs 0/0 err 0.00 ppm 0 buffer 0.0 latency 300 dropped 0
+23.462 Test HDMI Capture@18310 t=0.53 underruns/resyncs 4/1 err -0.00 ppm -0 buffer 25.9 latency 70 dropped 0
+Test HDMI Capture@18310 END 4/1 smallest buffer after 3 s: 16.8 ms, output latency 17.4
+tone@18320 END 0/0 smallest buffer after 3 s: 243.9 ms, output latency 17.4

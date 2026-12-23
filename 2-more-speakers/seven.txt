@@ -1,0 +1,27 @@
+Web UI: http://living-room.local:18200
+Link: searching for leader…
+   Clock: offset 0.000 ms · jitter 0.000 ms · rtt 0.0 ms · 0.0 ppm
+   MacBook Pro Speakers: locked · err 0.018 ms · 2 ppm · buffer -1566 ms · underruns 147
+ok   7 Macs joined  (A:left B:right C:center D:sideLeft E:sideRight F:backLeft G:backRight)
+ok   in step  (0.050/0.073/0.066/0.069/-0.038/0.064/0.041)
+ok   no dropouts  (0/0 0/0 0/0 0/0 0/0 0/0 0/0)
+ok   each Mac plays only its own channel (front pair also LFE)  (4/5/3/2/2/2/2)
+ok   speakers within 0.3 ms of each other  (0.000 0.008 0.007 0.021 -0.076 0.027 -0.007)
+ok   same loudness  (0.333 0.333 0.333 0.333 0.333 0.333 0.333)
+ok   role picked  (A:left B:right C:sideLeft D:subwoofer E:sideRight F:backLeft G:backRight)
+ok   band
+ok   bad band refused
+ok   level and timing  (12)
+ok   back to automatic
+ok   a Mac's main speaker stays
+ok   one leaves, the rest regroup  (A:left B:right C:sideLeft E:sideRight F:backLeft G:backRight)
+ok   no error from identify  ([])
+ok   it comes back as D  (ABCDEFG)
+ok   leader restarts: everyone returns with their settings  (ABCDEFG)
+-5.00@0.17 0.00@0.33 3.00@0.17 8.00@0.33
+-7.00@0.33 -5.00@0.17 1.00@0.33 3.00@0.17 9.00@0.33
+-6.00@0.33 2.00@0.33 10.00@0.33
+-4.00@0.33 4.00@0.33
+-3.00@0.33 5.00@0.33
+-2.00@0.33 6.00@0.33
+-1.00@0.33 7.00@0.33

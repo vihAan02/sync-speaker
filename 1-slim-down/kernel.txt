@@ -1,0 +1,3 @@
+identical with -O2: 25305111 bytes
+identical with -O2 -ffp-contract=off: 25305111 bytes
+identical with -O0: 25305111 bytes

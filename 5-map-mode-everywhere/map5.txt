@@ -1,0 +1,29 @@
+Walk past at the distance below, 60 cm to each side, a picture every 8 cm. 6 walks each; position noise 4 mm.
+screen                    distance   placed after     position error (average / worst)   size error   facing error
+MacBook (size known)      1.5 m       0- 0 cm walked    0.6 /  1.1 cm                        0.0 %         6.7°  ok
+55" TV on a Mac           2.5 m      32-40 cm walked    1.0 /  1.8 cm                        1.8 %         5.2°  ok
+55" smart TV, browser     2.5 m      32-40 cm walked    1.0 /  1.4 cm                        1.2 %         6.7°  ok
+iPad, browser             1.2 m      16-24 cm walked    0.5 /  1.2 cm                        3.1 %         9.7°  ok
+iPhone, browser           0.6 m      16-56 cm walked    0.3 /  0.5 cm                        6.8 %         9.0°  ok
+How far away a code can be read (of 12 pictures: 3 angles up to 35°, 4 noise patterns)
+MacBook (size known)      1.00 m: 12   1.50 m: 12   2.00 m: 12   2.50 m:  7   3.00 m:  5
+55" TV on a Mac           2.00 m: 12   3.00 m: 12   4.00 m: 12   5.00 m: 12   6.00 m: 12
+55" smart TV, browser     2.00 m: 12   3.00 m: 12   4.00 m: 12   5.00 m: 12   6.00 m: 12
+iPad, browser             0.75 m: 12   1.00 m: 12   1.50 m: 12   2.00 m: 10   2.50 m:  2
+iPhone, browser           0.40 m: 12   0.60 m: 11   0.80 m:  9   1.00 m:  2   1.30 m:  0
+ok   no app around it: no window
+ok   off: no window
+ok   fills the built-in screen, menu bar included
+ok   can take keys
+ok   keeps the display on
+ok   asked again: same window
+ok   a TV that isn't connected: nothing extra, and the Mac's stays
+ok   other keys do nothing
+ok   Esc closes
+ok   stays closed
+ok   display may sleep again
+ok   opens again next time
+ok   click closes
+ok   new letter opens
+ok   map mode off closes
+all good

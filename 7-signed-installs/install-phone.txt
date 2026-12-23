@@ -1,0 +1,38 @@
+== no certificate
+No Apple Development certificate found. Add your account in Xcode › Settings › Accounts, then Manage Certificates › + › Apple Development.
+exit 1
+== no iPhone (an iPad, a simulator and an iPhone out of reach don't count)
+No iPhone found. Connect it by cable, unlock it and tap Trust.
+exit 1
+== two iPhones
+Several iPhones found. Pick one with PHONE="name":
+Test iPhone
+Second iPhone
+exit 1
+== two iPhones, one picked
+Building for Second iPhone…
+Installed on Second iPhone. It opens until Tuesday 5 January 2027, 13:30. After that, run this again.
+exit 0
+xcodegen
+destination id=U-TWO
+DEVELOPMENT_TEAM=TESTTEAM12
+install app --device U-TWO
+== one iPhone
+Building for Test iPhone…
+Installed on Test iPhone. It opens until Tuesday 5 January 2027, 13:30. After that, run this again.
+exit 0
+destination id=U-ONE
+DEVELOPMENT_TEAM=TESTTEAM12
+install app --device U-ONE
+== app ID taken by another team
+Building for Test iPhone…
+error: Failed Registering Bundle Identifier: The app identifier "dev.syncspeaker.phone" cannot be registered to your development team because it is not available.
+Run it again with your own app ID: BUNDLE_ID=com.example.syncspeaker scripts/install-phone.sh
+The build failed. The full log is build/phone.log
+exit 1
+0
+== own app ID
+Building for Test iPhone…
+Installed on Test iPhone. It opens until Tuesday 5 January 2027, 13:30. After that, run this again.
+exit 0
+PRODUCT_BUNDLE_IDENTIFIER=com.example.speaker

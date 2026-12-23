@@ -1,0 +1,21 @@
+36 shots, 0 console errors
+56 shots, 0 console errors
+36 shots, 0 console errors
+56 shots, 0 console errors
+36 shots, 0 console errors
+56 shots, 0 console errors
+20 shots, 0 console errors
+0 shots, 0 console errors
+36 shots, 0 console errors
+56 shots, 0 console errors
+36 shots, 0 console errors
+56 shots, 0 console errors
+36 shots, 0 console errors
+56 shots, 0 console errors
+20 shots, 0 console errors
+0 shots, 0 console errors
+diff dark-still-390-after-play-Search_library_and_playlists.png: 84 px, max 210, box 116,1408-117,1449
+diff light-still-1100-library-empty.png: 84 px, max 232, box 712,1168-713,1209
+diff light-still-1100-library-playlists.png: 84 px, max 232, box 640,1320-641,1361
+diff light-still-390-after-play-Search_library_and_playlists.png: 84 px, max 232, box 116,1408-117,1449
+597 identical, 4 different

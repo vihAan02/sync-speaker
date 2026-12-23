@@ -1,0 +1,4 @@
+main against itself (control)
+diff dark-moving-390-idle-play.png: 2181 px, max 1, box 20,138-759,702
+diff light-still-390-library-results.png: 84 px, max 232, box 188,936-189,977
+599 identical, 2 different
