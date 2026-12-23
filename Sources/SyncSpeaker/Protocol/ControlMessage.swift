@@ -2,19 +2,22 @@ import Foundation
 
 /// JSON messages on the leader↔follower link.
 enum ControlMessage: Codable, Equatable {
+    // Follower → leader
     case hello(NodeHello)
     case status(NodeStatus)
-    case renderPlan(SpeakerRender)
-    case settings(NodeSettings)
-    case calibrate(CalibrationCommand)
-    case calibrationResult(CalibrationReport)
+    case heard(ChirpReport)
+    // Leader → follower
+    case play([OutputPlan])
+    case chirp(ChirpCommand)
+    case listen(ListenCommand)
 }
 
 struct NodeHello: Codable, Equatable {
+    /// Stays the same between launches, so the leader remembers this device's role and timing.
     var nodeID: String
     var name: String
-    var role: NodeRole
-    var version = 1
+    var kind: SpeakerKind?
+    var version = SyncConstants.linkVersion
 }
 
 struct ClockStats: Codable, Equatable {
@@ -32,8 +35,6 @@ struct PlayoutStats: Codable, Equatable {
     var bufferMs = 0.0
     var delayMs = 0.0
     var gain = 1.0
-    var mixL = 0.5
-    var mixR = 0.5
     var peakDb = -120.0
     var underruns = 0
     var resyncs = 0
@@ -42,41 +43,42 @@ struct PlayoutStats: Codable, Equatable {
 }
 
 struct NodeStatus: Codable, Equatable {
-    var nodeID: String
-    var name: String
-    var role: NodeRole
     var clock: ClockStats
-    var playout: PlayoutStats
+    var outputs: [OutputStatus]
+    /// Every output this device could play on.
+    var devices: [OutputDevice]
 }
 
-/// Per-speaker render targets computed by the leader's planner.
-struct SpeakerRender: Codable, Equatable {
-    enum Channel: String, Codable { case left = "L", right = "R", mono }
-
-    var delaySeconds = 0.0
-    var gain = 1.0
-    var channel = Channel.mono
+/// Plays one chirp on an output. The two directions can be told apart in one recording.
+struct ChirpCommand: Codable, Equatable {
+    var output: String
+    var up: Bool
+    var startClusterNs: Int64
 }
 
-struct NodeSettings: Codable, Equatable {
-    var masterVolume: Double
-    /// Extra real-world output latency of the receiving node, measured by acoustic calibration.
-    var trimSeconds: Double
-}
-
-/// Both nodes record `[recordStartClusterNs, +recordSeconds]` and play their chirp at `chirpStartClusterNs`.
-struct CalibrationCommand: Codable, Equatable {
+/// Records with the device's microphone and reports when each chirp arrived.
+struct ListenCommand: Codable, Equatable {
     var id: UInt64
-    var recordStartClusterNs: Int64
-    var recordSeconds: Double
-    /// Chirp start per speaker, in cluster time.
-    var chirpStartClusterNs: [SpeakerID: Int64]
+    var startClusterNs: Int64
+    var seconds: Double
 }
 
-/// Arrival times of each speaker's chirp inside one node's own recording (seconds from recording start).
-struct CalibrationReport: Codable, Equatable {
+/// Arrival times in seconds from the start of the recording.
+struct ChirpReport: Codable, Equatable {
     var id: UInt64
-    var speaker: SpeakerID
-    var arrivals: [SpeakerID: Double] = [:]
+    var up: Double?
+    var down: Double?
     var error: String?
+}
+
+/// Messages between the leader and a browser used as a speaker (`/ws/speaker`), next to binary audio chunks.
+enum BrowserMessage: Codable, Equatable {
+    // Browser → leader. The first message is `hello`.
+    case hello(NodeHello)
+    case ping(t1: Double)
+    case status(clock: ClockStats, playout: PlayoutStats)
+    // Leader → browser
+    case pong(t1: Double, t2: Int64, t3: Int64)
+    case play(OutputPlan)
+    case chirp(ChirpCommand)
 }

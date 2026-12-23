@@ -1,14 +1,6 @@
 import Foundation
 import Observation
 
-/// One Mac's part in the pair: `LeaderNode` or `FollowerNode`.
-protocol Node: AnyObject, Sendable {
-    func start() throws
-    func stop()
-    /// Status for the menu and the terminal.
-    func statusLines() -> [String]
-}
-
 /// Owns the active node and switches roles.
 @MainActor
 @Observable
@@ -29,7 +21,8 @@ final class NodeRunner {
         error = nil
         let node: Node = switch role {
         case .leader: LeaderNode(settings: settings, music: music, webRoot: webRoot ?? Self.defaultWebRoot, source: source)
-        case .follower: FollowerNode(leaderHost: leaderHost ?? settings.leaderHost)
+        case .follower: FollowerNode(hello: NodeHello(nodeID: settings.nodeID, name: HostNames.computerName, kind: .mac),
+                                     outputs: OutputBank(), leaderHost: leaderHost ?? settings.leaderHost)
         }
         do {
             try node.start()

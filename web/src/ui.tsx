@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { ChevronDown } from "lucide-react";
 import { Slider as RadixSlider } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -38,14 +39,37 @@ export function Skeleton({ className }: { className: string }) {
   return <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
 }
 
-export function Slider(props: ComponentProps<typeof RadixSlider.Root>) {
+/** One thumb per value. `labels` names them when there are several. */
+export function Slider({ labels = [], ...props }: ComponentProps<typeof RadixSlider.Root> & { labels?: string[] }) {
   return (
     <RadixSlider.Root className="relative flex w-full touch-none items-center select-none" {...props}>
       <RadixSlider.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-foreground/12">
         <RadixSlider.Range className="absolute h-full bg-primary select-none" />
       </RadixSlider.Track>
-      <RadixSlider.Thumb className="relative block size-4 shrink-0 rounded-full border border-foreground/20 bg-white shadow-sm ring-ring/40 transition-[color,box-shadow] select-none after:absolute after:-inset-3.5 hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden active:ring-4" />
+      {(props.value ?? [0]).map((_, i) => (
+        <RadixSlider.Thumb
+          key={i}
+          aria-label={labels[i]}
+          className="relative block size-4 shrink-0 rounded-full border border-foreground/20 bg-white shadow-sm ring-ring/40 transition-[color,box-shadow] select-none after:absolute after:-inset-3.5 hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden active:ring-4"
+        />
+      ))}
     </RadixSlider.Root>
+  );
+}
+
+/** The device's own menu, so that it also works on a TV or an old phone. */
+export function Select({ className, ...props }: ComponentProps<"select">) {
+  return (
+    <span className="relative block">
+      <select
+        className={cn(
+          "h-11 w-full appearance-none truncate rounded-lg border border-input bg-background pr-9 pl-3 text-base font-medium transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm dark:bg-input/30",
+          className,
+        )}
+        {...props}
+      />
+      <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
+    </span>
   );
 }
 

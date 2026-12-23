@@ -67,28 +67,33 @@ struct StreamTimestamper {
     }
 }
 
-/// Re-slices captured stereo blocks into 480-frame chunks (10 ms at 48 kHz) with contiguous frame indices.
+/// Re-slices captured blocks into 480-frame chunks (10 ms at 48 kHz) with contiguous frame indices.
 struct StreamChunker {
-    private static let samplesPerChunk = 480 * 2
+    private let channels: Int
     private var pending: [Float] = []
     private var pendingStart: Int64 = 0
 
-    mutating func append(frameIndex: Int64, stereo: UnsafeBufferPointer<Float>, emit: (Int64, UnsafeBufferPointer<Float>) -> Void) {
-        if frameIndex != pendingStart + Int64(pending.count / 2) { flush(emit) }
+    init(channels: Int = 2) {
+        self.channels = channels
+    }
+
+    mutating func append(frameIndex: Int64, samples: UnsafeBufferPointer<Float>, emit: (Int64, UnsafeBufferPointer<Float>) -> Void) {
+        let samplesPerChunk = 480 * channels
+        if frameIndex != pendingStart + Int64(pending.count / channels) { flush(emit) }
         if pending.isEmpty { pendingStart = frameIndex }
-        var rest = stereo[...]
+        var rest = samples[...]
         while !rest.isEmpty {
-            let take = rest.prefix(Self.samplesPerChunk - pending.count)
+            let take = rest.prefix(samplesPerChunk - pending.count)
             pending.append(contentsOf: take)
             rest = rest.dropFirst(take.count)
-            if pending.count == Self.samplesPerChunk { flush(emit) }
+            if pending.count == samplesPerChunk { flush(emit) }
         }
     }
 
     private mutating func flush(_ emit: (Int64, UnsafeBufferPointer<Float>) -> Void) {
         guard !pending.isEmpty else { return }
         pending.withUnsafeBufferPointer { emit(pendingStart, $0) }
-        pendingStart += Int64(pending.count / 2)
+        pendingStart += Int64(pending.count / channels)
         pending.removeAll(keepingCapacity: true)
     }
 }

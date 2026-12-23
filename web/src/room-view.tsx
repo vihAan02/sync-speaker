@@ -3,6 +3,7 @@ import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useRef } from "react";
 import { gainDb } from "./format";
 import { reducedMotion, useReveal } from "./motion";
+import { roleNames } from "./roles";
 import { drawRoom, type Positions } from "./room";
 import type { Point, Send, UIState } from "./types";
 import { Card, StatusBadge, type Tone } from "./ui";
@@ -28,7 +29,7 @@ export function RoomView({ state, send }: { state: UIState; send: Send }) {
             <div className="max-w-64 space-y-1">
               <p className="font-medium">No room yet</p>
               <p className="text-muted-foreground">
-                In the SyncSpeaker iPhone app, touch the phone to each MacBook to place the speakers.
+                In the SyncSpeaker iPhone app, scan the room and tap each speaker to place it.
               </p>
             </div>
           </div>
@@ -56,8 +57,8 @@ export function RoomView({ state, send }: { state: UIState; send: Send }) {
         </ToggleGroup.Root>
         <p className="text-pretty text-muted-foreground">
           {state.spatialMode === "sweetSpot"
-            ? "Each MacBook is delayed and leveled so both reach you together, and left/right stays on the correct side as you move."
-            : "Both MacBooks play in lockstep with fixed channels. Turn on Sweet spot to follow where you are."}
+            ? "Every speaker is delayed and leveled so they all reach you together, and each side stays on the correct side as you move."
+            : "All speakers play in lockstep with fixed channels. Turn on Sweet spot to follow where you are."}
         </p>
       </section>
     </div>
@@ -85,11 +86,11 @@ function positions({ room }: UIState): Positions {
   return Object.fromEntries(Object.entries(points).flatMap(([key, p]) => (p ? [[`${key}.x`, p.x], [`${key}.z`, p.z]] : [])));
 }
 
-function describe({ room, nodes }: UIState) {
+function describe({ room, speakers }: UIState) {
   const at = (p: Point) => `at ${p.x.toFixed(1)}, ${p.z.toFixed(1)} m`;
-  const parts = nodes.map(({ speaker, target }) => {
-    const p = room.speakers[speaker];
-    return `Speaker ${speaker}${p ? ` ${at(p)}` : ""}, ${target.channel}, ${(target.delaySeconds * 1000).toFixed(1)} ms, ${gainDb(target.gain)}`;
+  const parts = speakers.map(({ id, target }) => {
+    const p = room.speakers[id] as Point | undefined;
+    return `Speaker ${id}${p ? ` ${at(p)}` : ""}, ${roleNames[target.role]}, ${(target.delaySeconds * 1000).toFixed(1)} ms, ${gainDb(target.gain)}`;
   });
   const head = room.head ?? room.listener;
   if (head) parts.push(`You ${at(head)}${room.locked ? ", locked" : ""}`);

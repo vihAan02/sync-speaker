@@ -12,16 +12,32 @@ targets:
     platform: iOS
     sources:
       - Sources
-      - path: ../../Sources/SyncSpeaker/Protocol # message types shared with the Mac app
+      # Shared with the Mac app: messages, clock sync and playback.
+      - path: ../../Sources/CDSP
+        excludes: [include/module.modulemap]
+      - path: ../../Sources/SyncSpeaker
+        name: Shared
+        includes:
+          - Protocol/*
+          - Network/ClockEstimator.swift
+          - Network/ClockService.swift
+          - Network/LinkClient.swift
+          - Network/LinkConnection.swift
+          - Network/WireFormat.swift
+          - Audio/Calibration.swift
+          - Audio/PlayoutEngine.swift
+          - Audio/SpeakerOutputs.swift
+          - App/FollowerNode.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.syncspeaker.phone
         SWIFT_VERSION: "5.0"
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../../Sources/CDSP/include
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: SyncSpeaker
-        INFOPLIST_KEY_NSCameraUsageDescription: "SyncSpeaker uses the camera to map your room, show where your MacBook speakers are and follow where you are."
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "SyncSpeaker connects to your MacBooks on the local network."
+        INFOPLIST_KEY_NSCameraUsageDescription: "SyncSpeaker uses the camera to map your room, show where your speakers are and follow where you are."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "SyncSpeaker connects to your Macs on the local network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     info:
@@ -29,5 +45,6 @@ targets:
       properties:
         NSBonjourServices: [_syncspeaker._tcp]
         UIRequiredDeviceCapabilities: [arkit]
+        UIBackgroundModes: [audio]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

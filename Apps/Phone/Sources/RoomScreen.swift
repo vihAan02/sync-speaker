@@ -1,10 +1,12 @@
 import ARKit
 import SwiftUI
 
-/// Room tab: scan the room, tap each MacBook in the camera view to place it, then walk around and listen.
+/// Room tab: scan the room, tap each speaker in the camera view to place it, then walk around and listen.
 struct RoomScreen: View {
     let connection: LeaderConnection
     let tracker: RoomTracker
+    /// This iPhone, while it plays too. It moves with the listener, so it can't be placed.
+    let ownSpeaker: SpeakerID?
     @State private var selected: SpeakerID = .a
     @State private var showMap = true
     @State private var showConnect = false
@@ -32,9 +34,10 @@ struct RoomScreen: View {
                 }
                 if tracker.phase == .placing, RoomTracker.isSupported {
                     Text(tracker.anchors[selected] == nil
-                         ? "Tap MacBook \(selected.rawValue) on screen"
-                         : "Tap to move MacBook \(selected.rawValue)")
+                         ? "Tap \(selectedName) on screen"
+                         : "Tap to move \(selectedName)")
                         .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
                         .pill(.ultraThinMaterial)
                 }
                 Spacer()
@@ -54,13 +57,20 @@ struct RoomScreen: View {
         }
     }
 
+    private var speakers: [RoomSpeaker] { connection.speakers.filter { $0.id != ownSpeaker } }
+
+    private var selectedName: String {
+        speakers.first { $0.id == selected }?.name ?? "speaker \(selected.rawValue)"
+    }
+
     private var overlay: RoomOverlay {
-        var speakers: [SpeakerID: SpeakerRender] = [:]
-        if connection.isConnected {
-            for node in connection.state?.nodes ?? [] { speakers[node.speaker] = node.target }
-        }
-        return RoomOverlay(phase: tracker.phase, selected: tracker.phase == .placing ? selected : nil,
-                           showMap: showMap, following: connection.state?.spatialMode != .off, speakers: speakers)
+        RoomOverlay(
+            phase: tracker.phase, selected: tracker.phase == .placing ? selected : nil, showMap: showMap,
+            following: connection.state?.spatialMode != .off,
+            renders: Dictionary(uniqueKeysWithValues: speakers.compactMap { speaker in
+                connection.render(of: speaker.id).map { (speaker.id, $0) }
+            }),
+            kinds: Dictionary(uniqueKeysWithValues: speakers.map { ($0.id, $0.kind) }))
     }
 
     private var banner: String? {
@@ -72,8 +82,8 @@ struct RoomScreen: View {
             Card(title: "AR stopped", systemImage: "exclamationmark.triangle", message: failure) {}
         } else if !RoomTracker.isSupported {
             Card(title: "Room mapping needs an iPhone", systemImage: "arkit",
-                 message: "ARKit isn't available here. Run SyncSpeaker on an iPhone to scan your room and place the MacBooks. "
-                     + "The Remote tab still works.") {
+                 message: "ARKit isn't available here. Run SyncSpeaker on an iPhone to scan your room and place the speakers. "
+                     + "The other tabs still work.") {
                 Button(connection.isConnected ? "Connected" : "Connect to leader") { showConnect = true }
                     .buttonStyle(.bordered)
                     .disabled(connection.isConnected)
@@ -83,8 +93,8 @@ struct RoomScreen: View {
             case .choose: ChooseCard(tracker: tracker)
             case .relocalizing: RelocalizingCard(tracker: tracker)
             case .scanning: ScanCard(tracker: tracker)
-            case .placing: PlaceCard(tracker: tracker, selected: $selected)
-            case .listening: ListenCard(connection: connection, tracker: tracker, showMap: $showMap) { showConnect = true }
+            case .placing: PlaceCard(tracker: tracker, speakers: speakers, selected: $selected)
+            case .listening: ListenCard(connection: connection, tracker: tracker, speakers: speakers, showMap: $showMap) { showConnect = true }
             }
         }
     }
@@ -97,8 +107,8 @@ struct RoomScreen: View {
         case .surface(let point):
             tracker.placeSpeaker(selected, at: point)
             placements += 1
-            // Move on to the next MacBook still waiting for a spot.
-            if let next = SpeakerID.allCases.first(where: { tracker.anchors[$0] == nil }) { selected = next }
+            // Move on to the next speaker still waiting for a spot.
+            if let next = speakers.first(where: { tracker.anchors[$0.id] == nil }) { selected = next.id }
         case .miss:
             flash("Nothing mapped there yet. Scan that spot, then tap again.")
         }
@@ -184,7 +194,7 @@ private struct ChooseCard: View {
 
     var body: some View {
         Card(title: "Restore your room?",
-             message: "You've mapped a room before. Restore it to skip scanning and keep your MacBook spots, as long as they haven't moved.") {
+             message: "You've mapped a room before. Restore it to skip scanning and keep your speaker spots, as long as they haven't moved.") {
             Button(action: tracker.resumeSavedRoom) {
                 Label("Restore saved room", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
             }
@@ -204,7 +214,7 @@ private struct RelocalizingCard: View {
 
     var body: some View {
         Card(title: "Looking for your room…", busy: true,
-             message: "Point the phone at the MacBooks and the area around them, from about where you scanned last time.") {
+             message: "Point the phone at the speakers and the area around them, from about where you scanned last time.") {
             Button("Scan a new room instead", action: tracker.scanNewRoom).buttonStyle(.bordered)
         }
     }
@@ -215,12 +225,12 @@ private struct ScanCard: View {
 
     var body: some View {
         Card(title: "Scan your room", message: RoomTracker.supportsMesh
-             ? "Sweep the phone slowly over the floor, walls and desks, including both MacBooks. Colored mesh shows what's mapped."
-             : "Walk slowly around the room and point at the floor, walls and the desks your MacBooks sit on. Surfaces light up as they're found.") {
+             ? "Sweep the phone slowly over the floor, walls and desks, including all your speakers. Colored mesh shows what's mapped."
+             : "Walk slowly around the room and point at the floor, walls and the desks your speakers sit on. Surfaces light up as they're found.") {
             MappingMeter(mapping: tracker.mapping, area: tracker.surfaceArea)
             if RoomTracker.supportsMesh { ClassLegend() }
             Button(action: tracker.placeSpeakers) {
-                Text(tracker.isReadyToPlace ? "Done, place MacBooks" : "Keep scanning…").frame(maxWidth: .infinity)
+                Text(tracker.isReadyToPlace ? "Done, place speakers" : "Keep scanning…").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -285,30 +295,18 @@ private struct ClassLegend: View {
 
 private struct PlaceCard: View {
     let tracker: RoomTracker
+    let speakers: [RoomSpeaker]
     @Binding var selected: SpeakerID
 
     var body: some View {
-        Card(title: "Place your MacBooks") {
-            Picker("MacBook", selection: $selected) {
-                ForEach(SpeakerID.allCases, id: \.self) { speaker in
-                    Text("MacBook \(speaker.rawValue)").tag(speaker)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            ForEach(SpeakerID.allCases, id: \.self) { speaker in
-                PlacementRow(tracker: tracker, speaker: speaker, selected: speaker == selected)
-            }
-
-            if let spacing = tracker.anchorSpacing {
-                Text(String(format: "MacBooks are %.2f m apart", spacing))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+        Card(title: "Place your speakers") {
+            SpeakerRow(speakers: speakers, focus: selected) { speaker in
+                PlacementChip(tracker: tracker, speaker: speaker, selected: speaker.id == selected) { selected = speaker.id }
             }
 
             HStack {
                 Menu {
-                    Button("Use phone position for MacBook \(selected.rawValue)") {
+                    Button("Use phone position for speaker \(selected.rawValue)") {
                         tracker.placeSpeaker(selected, at: tracker.position)
                     }
                     Button("Scan more of the room", action: tracker.scanMore)
@@ -316,51 +314,81 @@ private struct PlaceCard: View {
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.title3)
                 }
+                .accessibilityLabel("More")
                 Spacer()
                 Button("Start listening", systemImage: "ear", action: tracker.startListening)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(!tracker.allPlaced)
+                    .disabled(!tracker.canListen)
             }
-            Text("Tip: for the most accurate spot, hold the phone against a MacBook and choose “Use phone position” from the ⋯ menu.")
+            Text("Tip: for the most accurate spot, hold the phone against a speaker and choose “Use phone position” from the ⋯ menu.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+        .onChange(of: speakers, initial: true) {
+            if !speakers.contains(where: { $0.id == selected }), let first = speakers.first { selected = first.id }
         }
     }
 }
 
-private struct PlacementRow: View {
-    let tracker: RoomTracker
-    let speaker: SpeakerID
-    let selected: Bool
+/// Speakers side by side. More than two scroll sideways, with the next one peeking in.
+private struct SpeakerRow<Tile: View>: View {
+    let speakers: [RoomSpeaker]
+    /// Scrolled into view when it changes.
+    let focus: SpeakerID?
+    @ViewBuilder let tile: (RoomSpeaker) -> Tile
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: tracker.anchors[speaker] == nil ? "circle.dashed" : "checkmark.circle.fill")
-                .foregroundStyle(tracker.anchors[speaker] == nil ? Color.secondary : Color.green)
-                .font(.title3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("MacBook \(speaker.rawValue)").font(.subheadline.weight(.semibold))
-                Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        let scrolls = speakers.count > 2
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(speakers) { speaker in
+                        tile(speaker)
+                            .containerRelativeFrame(.horizontal, count: scrolls ? 9 : max(speakers.count, 1), span: scrolls ? 4 : 1, spacing: 8)
+                    }
+                }
             }
-            Spacer()
-            if selected {
-                Text("Selected")
-                    .font(.caption2.weight(.bold))
-                    .pill(.green.opacity(0.25), horizontal: 8, vertical: 3)
-            }
+            .scrollIndicators(.hidden)
+            .fixedSize(horizontal: false, vertical: true)
+            .onChange(of: focus) { withAnimation { reader.scrollTo(focus) } }
         }
     }
+}
 
-    private var detail: String {
-        guard let distance = tracker.distance(to: speaker) else { return "Not placed. Tap it in the camera view" }
-        return String(format: "Placed · %.2f m from you", distance)
+private struct PlacementChip: View {
+    let tracker: RoomTracker
+    let speaker: RoomSpeaker
+    let selected: Bool
+    let onSelect: () -> Void
+
+    var body: some View {
+        let distance = tracker.distance(to: speaker.id)
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(speaker.id.rawValue).font(.headline)
+                    Spacer()
+                    Image(systemName: distance == nil ? "circle.dashed" : "checkmark.circle.fill")
+                        .foregroundStyle(distance == nil ? Color.secondary : Color.green)
+                }
+                Text(speaker.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(distance.map { String(format: "%.2f m from you", $0) } ?? "Not placed yet")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .tile()
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.green, lineWidth: selected ? 2 : 0) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 private struct ListenCard: View {
     let connection: LeaderConnection
     let tracker: RoomTracker
+    let speakers: [RoomSpeaker]
     @Binding var showMap: Bool
     let onConnect: () -> Void
     @State private var pendingFollow: Bool?
@@ -375,12 +403,10 @@ private struct ListenCard: View {
                     Button("Connect", action: onConnect).buttonStyle(.bordered).controlSize(.small)
                 }
             }
-            HStack(spacing: 8) {
-                ForEach(SpeakerID.allCases, id: \.self) { speaker in
-                    SpeakerTile(connection: connection, tracker: tracker, speaker: speaker)
-                }
+            SpeakerRow(speakers: speakers, focus: nil) { speaker in
+                SpeakerTile(connection: connection, tracker: tracker, speaker: speaker)
             }
-            RoomMiniMap(tracker: tracker, state: connection.state).frame(height: 100)
+            RoomMiniMap(tracker: tracker, connection: connection).frame(height: 100)
 
             HStack(spacing: 8) {
                 ChipToggle(title: "Follow me", systemImage: "figure.walk", isOn: Binding(
@@ -396,7 +422,7 @@ private struct ListenCard: View {
             }
 
             HStack {
-                Button("Move MacBooks", action: tracker.placeSpeakers)
+                Button("Move speakers", action: tracker.placeSpeakers)
                     .buttonStyle(.bordered)
                 Spacer()
                 Button("New scan", role: .destructive, action: tracker.scanNewRoom)
@@ -413,41 +439,33 @@ private struct ListenCard: View {
 private struct SpeakerTile: View {
     let connection: LeaderConnection
     let tracker: RoomTracker
-    let speaker: SpeakerID
+    let speaker: RoomSpeaker
 
     var body: some View {
-        let node = connection.isConnected ? connection.state?.nodes.first { $0.speaker == speaker } : nil
+        let render = connection.render(of: speaker.id)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("MacBook \(speaker.rawValue)").font(.caption.weight(.semibold))
-                Spacer()
-                if let node {
-                    Text(node.target.channel == .mono ? "Mono" : node.target.channel.rawValue)
+                Text(speaker.id.rawValue).font(.caption.weight(.bold))
+                Text(speaker.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            HStack {
+                Text(tracker.distance(to: speaker.id).map { String(format: "%.2f m", $0) } ?? "–")
+                    .font(.title3.weight(.semibold).monospacedDigit())
+                Spacer(minLength: 0)
+                if let render {
+                    Text(render.role.shortName)
                         .font(.caption2.weight(.bold))
-                        .pill(node.target.channel.color, horizontal: 6, vertical: 2)
+                        .lineLimit(1)
+                        .pill(Color(uiColor: RoomScene.color(for: render.role)), horizontal: 6, vertical: 2)
                         .foregroundStyle(.black)
                 }
             }
-            Text(tracker.distance(to: speaker).map { String(format: "%.2f m", $0) } ?? "–")
-                .font(.title3.weight(.semibold).monospacedDigit())
-            Text(node.map { String(format: "%.1f ms · %+.1f dB", $0.target.delaySeconds * 1000,
-                                   20 * log10(max($0.target.gain, 0.001))) } ?? "Not connected")
+            Text(render.map { String(format: "%.1f ms · %+.1f dB", $0.delaySeconds * 1000, 20 * log10(max($0.gain, 0.001))) }
+                 ?? "Not connected")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-private extension SpeakerRender.Channel {
-    var color: Color {
-        switch self {
-        case .left: Color(uiColor: SpeakerMarker.leftColor)
-        case .right: Color(uiColor: SpeakerMarker.rightColor)
-        case .mono: Color(white: 0.85)
-        }
+        .tile()
     }
 }
 
@@ -500,6 +518,12 @@ private struct Card<Content: View>: View {
 }
 
 private extension View {
+    func tile() -> some View {
+        padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     func pill(_ background: some ShapeStyle, horizontal: CGFloat = 14, vertical: CGFloat = 8) -> some View {
         padding(.horizontal, horizontal).padding(.vertical, vertical).background(background, in: Capsule())
     }
@@ -548,10 +572,10 @@ struct ConnectSheet: View {
 
 // MARK: Mini map
 
-/// Top-down sketch of the placed speakers and the listener, colored by the channel each speaker plays.
+/// Top-down sketch of the placed speakers and the listener, colored by the part each speaker plays.
 struct RoomMiniMap: View {
     let tracker: RoomTracker
-    let state: UIState?
+    let connection: LeaderConnection
 
     var body: some View {
         Canvas { context, size in
@@ -567,14 +591,14 @@ struct RoomMiniMap: View {
             let m = screen(me)
             for (speaker, anchor) in tracker.anchors {
                 let s = screen(anchor.ground)
-                let channel = state?.nodes.first { $0.speaker == speaker }?.target.channel
+                let color = connection.render(of: speaker).map { Color(uiColor: RoomScene.color(for: $0.role)) }
                 var ray = Path()
                 ray.move(to: s)
                 ray.addLine(to: m)
                 context.stroke(ray, with: .color(.secondary.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 context.fill(Path(roundedRect: CGRect(x: s.x - 14, y: s.y - 10, width: 28, height: 20), cornerRadius: 5),
-                             with: .color(channel?.color ?? .primary))
-                context.draw(Text(speaker.rawValue).font(.caption.bold()).foregroundColor(channel == nil ? Color(uiColor: .systemBackground) : .black),
+                             with: .color(color ?? .primary))
+                context.draw(Text(speaker.rawValue).font(.caption.bold()).foregroundColor(color == nil ? Color(uiColor: .systemBackground) : .black),
                              at: s)
             }
             var arrow = Path()

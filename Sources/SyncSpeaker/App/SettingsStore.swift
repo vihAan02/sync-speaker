@@ -46,12 +46,30 @@ final class SettingsStore: Sendable {
         }
     }
 
-    /// Extra latency applied on the follower (speaker B), from acoustic calibration.
-    var followerTrimSeconds: Double {
-        get { self["followerTrimSeconds"] ?? 0 }
-        set { self["followerTrimSeconds"] = newValue }
+    /// Identifies this Mac to a leader, so its role and timing are remembered.
+    var nodeID: String {
+        if let id: String = self["nodeID"] { return id }
+        let id = UUID().uuidString
+        self["nodeID"] = id
+        return id
     }
 
+    /// Letter, role, level and timing of every speaker this leader has seen.
+    var speakers: [String: SpeakerSettings] {
+        get {
+            let data: Data? = self["speakers"]
+            return data.flatMap { try? JSONDecoder().decode([String: SpeakerSettings].self, from: $0) } ?? [:]
+        }
+        set { self["speakers"] = try? JSONEncoder().encode(newValue) }
+    }
+
+    /// Timing of the second Mac from versions that only had two speakers. Reading it hands it over.
+    func takeLegacyFollowerTrim() -> Double? {
+        defer { UserDefaults.standard.removeObject(forKey: "followerTrimSeconds") }
+        return self["followerTrimSeconds"]
+    }
+
+    /// Distance between the first two speakers, from calibration.
     var baselineMeters: Double? {
         get { self["baselineMeters"] }
         set { self["baselineMeters"] = newValue }
@@ -61,13 +79,30 @@ final class SettingsStore: Sendable {
     var anchors: [SpeakerID: [Double]] {
         get {
             let raw: [String: [Double]] = self["anchors"] ?? [:]
-            return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in SpeakerID(rawValue: k).map { ($0, v) } })
+            return Dictionary(uniqueKeysWithValues: raw.map { (SpeakerID(rawValue: $0), $1) })
         }
         set { self["anchors"] = Dictionary(uniqueKeysWithValues: newValue.map { ($0.rawValue, $1) }) }
     }
 }
 
 enum HostNames {
+    /// This Mac's address on the local network, for devices that can't look up ".local" names, such as many TVs.
+    static var localIPv4: String? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return nil }
+        defer { freeifaddrs(first) }
+        let found = sequence(first: first, next: { $0?.pointee.ifa_next }).compactMap { entry -> (String, String)? in
+            guard let entry = entry?.pointee, let address = entry.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+                  entry.ifa_flags & UInt32(IFF_UP | IFF_RUNNING | IFF_LOOPBACK) == UInt32(IFF_UP | IFF_RUNNING) else { return nil }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0,
+                              NI_NUMERICHOST) == 0 else { return nil }
+            return (String(cString: entry.ifa_name), String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self))
+        }
+        // Wi-Fi and Ethernet are en0, en1, …; anything else is a VPN or a virtual machine.
+        return found.filter { $0.0.hasPrefix("en") }.min { $0.0 < $1.0 }?.1
+    }
+
     /// "Name.local", for Bonjour and HTTP links.
     static var localHostName: String {
         let name = ProcessInfo.processInfo.hostName

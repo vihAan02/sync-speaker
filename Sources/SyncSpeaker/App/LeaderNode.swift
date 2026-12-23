@@ -1,12 +1,22 @@
 import Foundation
 
-/// Speaker A: captures audio, owns the cluster clock, serves the web UI, plans spatial rendering.
+/// The leader Mac: captures audio, owns the cluster clock, serves the web UI, and tells every speaker what to play.
 final class LeaderNode: Node, @unchecked Sendable {
-    private let output = AudioOutput()
-    private let settings: SettingsStore
+    /// One output of one connected device.
+    struct Member {
+        var host: any SpeakerHost
+        var output: String
+        var settings: SpeakerSettings
+        var status: OutputStatus?
+        /// The device behind the output. Nil while it is unplugged.
+        var device: OutputDevice? { status?.device }
+        var kind: SpeakerKind { device?.kind ?? settings.device?.kind ?? host.kind }
+    }
+
+    let settings: SettingsStore
+    let local = LocalHost()
     private let music: MusicController
     private let webRoot: String
-    private let name = HostNames.computerName
     private let link = LinkServer()
     private let clock = ClockServer()
     private let source: LeaderSource
@@ -14,20 +24,24 @@ final class LeaderNode: Node, @unchecked Sendable {
     private var tasks: [Task<Void, Never>] = []
 
     /// Guards everything below.
-    private let lock = NSLock()
+    let lock = NSLock()
+    var calibration = UIState.Calibration()
+    var calibrating = false
+    private var roster: SpeakerRoster
+    private var browsers: [String: BrowserHost] = [:]
+    private var members: [Member] = []
+    private var outdated: [String] = []
+    /// What each device was last told to play.
+    private var sent: [ObjectIdentifier: [OutputPlan]] = [:]
     private var planner = RenderPlanner()
+    private var plan = RenderPlan()
+    private var renders: [SpeakerID: SpeakerRender] = [:]
+    private var latencyMs: Double
     private var anchors: [SpeakerID: [Double]]
     private var pose: ListenerPose?
     private var poseReceivedNs: Int64 = 0
     private var phoneLocked = false
     private var phoneConnected = false
-    private var plan: RenderPlan?
-    /// What A and B are asked to play.
-    private var targets = [SpeakerRender(channel: .left), SpeakerRender(channel: .right)]
-    private var follower: (peer: UUID, status: NodeStatus?)?
-    private var calibrating = false
-    private var calibration = UIState.Calibration()
-    private var pendingReport: (id: UInt64, continuation: CheckedContinuation<CalibrationReport?, Never>)?
     private var musicState = UIState.Music()
     private var serverError: String?
 
@@ -36,18 +50,16 @@ final class LeaderNode: Node, @unchecked Sendable {
         self.music = music
         self.webRoot = webRoot
         anchors = settings.anchors
-        self.source = LeaderSource(kind: source, engine: output.engine, link: link, settings: settings)
+        latencyMs = settings.playoutLatencyMs
+        roster = SpeakerRoster(known: settings.speakers, legacyTrim: settings.takeLegacyFollowerTrim())
+        self.source = LeaderSource(kind: source, outputs: local.outputs, latencyMs: settings.playoutLatencyMs)
     }
 
     func start() throws {
-        // The leader's host clock *is* cluster time.
-        output.engine.setClockMap(ClockMap(localRefNs: 0, clusterRefNs: 0, rate: 1))
-        output.engine.setMaster(settings.masterVolume)
-        try output.start() // start output first so our process is excluded from the tap
+        update()
+        local.outputs.settle() // open the output first so our process is excluded from the tap
         try clock.start()
-        link.onControl = { [weak self] peer, message in self?.handle(message, from: peer) }
-        link.onPeersChanged = { [weak self] in self?.refreshFollower() }
-        try link.start(serviceName: name, hostName: HostNames.localHostName)
+        try link.start(serviceName: local.name, hostName: HostNames.localHostName)
         do {
             try source.start()
         } catch {
@@ -73,8 +85,8 @@ final class LeaderNode: Node, @unchecked Sendable {
             },
         ]
         timers = [
-            repeatingTimer(every: 0.05) { [weak self] in self?.updatePlan() },
-            repeatingTimer(every: 2) { [weak self] in self?.output.restartIfDeviceChanged() },
+            repeatingTimer(every: 0.05) { [weak self] in self?.update() },
+            repeatingTimer(every: 2) { [weak self] in self?.source.restartIfNeeded() },
         ]
     }
 
@@ -84,174 +96,192 @@ final class LeaderNode: Node, @unchecked Sendable {
         source.stop()
         link.stop()
         clock.stop()
-        output.stop()
-        finishReport(nil)
+        local.outputs.stop()
     }
 
     func statusLines() -> [String] {
         let state = uiState()
-        let playout = state.nodes[0].playout
-        var lines = [
-            String(format: "Output: %@ · buffer %.0f ms · peak %.0f dB", output.deviceName, playout.bufferMs, playout.peakDb),
-            state.capture.active
-                ? String(format: "Capture: %.0f Hz · level %.0f dB", state.capture.sampleRate, state.capture.levelDb)
-                : "Capture: off\(state.capture.error.map { " (\($0))" } ?? "")",
-            "Follower: not connected",
-        ]
-        if state.nodes.count > 1 {
-            let b = state.nodes[1]
-            lines[2] = String(format: "Follower %@: sync err %.2f ms · clock jitter %.2f ms · underruns %d",
-                              b.name, b.playout.errorMs, b.clock.jitterMs, b.playout.underruns)
+        var lines = [state.capture.active
+            ? String(format: "Capture: %.0f Hz, %d channels · level %.0f dB", state.capture.sampleRate, state.capture.channels,
+                     state.capture.levelDb)
+            : "Capture: off\(state.capture.error.map { " (\($0))" } ?? "")"]
+        lines += state.speakers.map { speaker in
+            let playing = speaker.playout.locked ? String(format: "sync err %.2f ms", speaker.playout.errorMs) : "waiting"
+            return "\(speaker.id.rawValue) \(speaker.name)\(speaker.device.map { " (\($0))" } ?? ""): \(speaker.target.role.shortName) · "
+                + (speaker.connected ? "\(playing) · underruns \(speaker.playout.underruns)" : "not connected")
         }
+        lines += state.outdated.map { "\($0) needs the same SyncSpeaker version as this Mac" }
         if let message = state.calibration.message { lines.append("Calibration: \(state.calibration.status) — \(message)") }
         return lines
     }
 
-    // MARK: Spatial planning
+    // MARK: Speakers
 
-    private func updatePlan() {
-        let (renders, peer, muted) = lock.withLock {
-            let mode = settings.spatialMode
-            let plan = planner.plan(
-                speakers: speakerPositions(),
-                phone: mode == .sweetSpot ? pose.map { Vec2(x: $0.position[0], z: $0.position[2]) } : nil,
-                forward: pose?.forward.flatMap { $0.count == 2 ? Vec2(x: $0[0], z: $0[1]) : nil },
-                locked: phoneLocked, time: Double(HostClock.nowNs()) / 1e9)
-            self.plan = plan
-            targets = mode == .off ? [SpeakerRender(channel: .left), SpeakerRender(channel: .right)] : plan.speakers
-            return (targets, follower?.peer, calibrating)
-        }
-        output.engine.setRender(renders[0])
-        if let peer {
-            link.send(.renderPlan(renders[1]), to: peer)
-            link.send(.settings(NodeSettings(masterVolume: muted ? 0 : settings.masterVolume,
-                                             trimSeconds: settings.followerTrimSeconds)), to: peer)
-        }
-    }
-
-    /// Positions of A and B in the horizontal plane: ARKit anchors when set, otherwise a line along x.
-    private func speakerPositions() -> [Vec2] {
-        if let a = anchors[.a], let b = anchors[.b], a.count == 3, b.count == 3 {
-            return [Vec2(x: a[0], z: a[2]), Vec2(x: b[0], z: b[2])]
-        }
-        let half = (settings.baselineMeters ?? 1.5) / 2
-        return [Vec2(x: -half, z: 0), Vec2(x: half, z: 0)]
-    }
-
-    // MARK: Link
-
-    private func refreshFollower() {
+    /// Works out what every connected speaker should play and tells the ones where that changed. Runs 20 times a second.
+    private func update() {
+        let channels = source.state.channels
         let followers = link.followers
-        lock.withLock {
-            if let first = followers.first {
-                if follower?.peer != first { follower = (first, nil) }
-            } else {
-                follower = nil
+        let changes = lock.withLock { () -> [(any SpeakerHost, [OutputPlan])] in
+            let current = followers.filter { $0.hello.version == SyncConstants.linkVersion }
+            outdated = followers.filter { $0.hello.version != SyncConstants.linkVersion }.map(\.name).sorted()
+            let hosts: [any SpeakerHost] = [local] + current + Array(browsers.values)
+            let known = roster.known
+            roster.active = Set(members.map(\.settings.id))
+            members = hosts.flatMap { host in
+                let status = host.status
+                return roster.outputs(of: host.id).map { output, settings in
+                    Member(host: host, output: output, settings: settings, status: status?.outputs.first { $0.output == output })
+                }
+            }.sorted { $0.settings.id < $1.settings.id }
+            if roster.known != known { settings.speakers = roster.known }
+
+            arrange(channels: channels)
+            raiseLatencyIfNeeded()
+
+            var changes: [(any SpeakerHost, [OutputPlan])] = []
+            for host in hosts {
+                let plans = members.filter { $0.host === host }.map { member in
+                    OutputPlan(output: member.output, letter: member.settings.id, deviceUID: member.settings.device?.uid,
+                               render: renders[member.settings.id] ?? SpeakerRender(),
+                               volume: calibrating || !isPresent(member) ? 0 : settings.masterVolume * member.settings.level,
+                               trimSeconds: member.settings.trimSeconds)
+                }
+                if sent[ObjectIdentifier(host)] != plans { changes.append((host, plans)) }
+                sent[ObjectIdentifier(host)] = plans
             }
-        }
-    }
+            let present = Set(hosts.map { ObjectIdentifier($0) })
+            sent = sent.filter { present.contains($0.key) }
 
-    private func handle(_ message: ControlMessage, from peer: UUID) {
-        switch message {
-        case .status(let status):
-            lock.withLock { if follower?.peer == peer { follower?.status = status } }
-        case .calibrationResult(let report):
-            finishReport(report, id: report.id)
-        case .hello, .renderPlan, .settings, .calibrate:
-            break
-        }
-    }
-
-    // MARK: Calibration
-
-    func calibrateSync() async {
-        let peer = lock.withLock { () -> UUID? in
-            guard !calibrating else { return nil }
-            guard let peer = follower?.peer else {
-                calibration = .init(status: "failed", message: "No follower connected")
-                return nil
+            // Each remote device only gets the channels its speakers use.
+            source.routes = hosts.dropFirst().compactMap { host in
+                let mask = channels == 2 ? 0b11
+                    : SurroundMix.channelMask(members.filter { $0.host === host }.compactMap { renders[$0.settings.id] })
+                return (mask, host)
             }
-            calibrating = true
-            calibration = .init(status: "running", message: "Listening for chirps…")
-            return peer
+            source.latencyMs = latencyMs
+            return changes
         }
-        guard let peer else { return }
-        let savedMaster = settings.masterVolume
-        output.engine.setMaster(0) // duck music on both nodes
-        let result = await runCalibration(with: peer)
-        output.engine.setMaster(savedMaster)
+        for (host, plans) in changes { host.play(plans) }
+    }
+
+    /// Added outputs count only while their device is there. A main output is given a moment to open.
+    private func isPresent(_ member: Member) -> Bool {
+        member.device != nil || (member.output == OutputPlan.main && member.status == nil)
+    }
+
+    /// Gives every speaker its role, delay and mix.
+    private func arrange(channels: Int) {
+        let following = settings.spatialMode == .sweetSpot
+        let speakers = members.filter(isPresent).map { member in
+            RenderPlanner.Speaker(id: member.settings.id, kind: member.kind, role: member.settings.role,
+                                  position: anchor(member.settings.id))
+        }
+        plan = planner.plan(
+            speakers: speakers,
+            phone: following ? pose.map { Vec2(x: $0.position[0], z: $0.position[2]) } : nil,
+            forward: pose?.forward.flatMap { $0.count == 2 ? Vec2(x: $0[0], z: $0[1]) : nil },
+            locked: phoneLocked, time: Double(HostClock.nowNs()) / 1e9)
+        let roles = Set(plan.targets.values.map(\.role))
+        renders = Dictionary(uniqueKeysWithValues: speakers.compactMap { speaker in
+            guard let target = plan.targets[speaker.id],
+                  let member = members.first(where: { $0.settings.id == speaker.id }) else { return nil }
+            var render = SurroundMix.render(target.role, among: roles, channels: channels, band: member.settings.band)
+            render.delaySeconds += target.delaySeconds
+            render.gain = target.gain
+            return (speaker.id, render)
+        })
+    }
+
+    /// Audio has to be on its way before a slow output (a TV, Bluetooth, AirPlay) needs it, so the shared delay follows
+    /// the slowest speaker when that needs more than the setting.
+    private func raiseLatencyIfNeeded() {
+        let needed = members.filter { $0.device != nil }.map { member in
+            (member.status?.playout.outputLatencyMs ?? 0) + member.settings.trimSeconds * 1000 + member.host.bufferMs
+        }.max() ?? 0
+        let target = max(settings.playoutLatencyMs, (needed / 10).rounded(.up) * 10)
+        // Changing it makes every speaker skip, so don't chase small changes downwards.
+        if target > latencyMs || target < latencyMs - 30 || target == settings.playoutLatencyMs {
+            latencyMs = min(target, SyncConstants.playoutLatencyRangeMs.upperBound)
+        }
+    }
+
+    /// Where the iPhone app placed a speaker, in the horizontal plane.
+    func anchor(_ id: SpeakerID) -> Vec2? {
+        anchors[id].flatMap { $0.count == 3 ? Vec2(x: $0[0], z: $0[2]) : nil }
+    }
+
+    /// The speakers that can play right now, in letter order.
+    var presentMembers: [Member] {
+        lock.withLock { members.filter { $0.device != nil } }
+    }
+
+    /// Adds to the current value: the one in `members` can be an update behind.
+    func addTrim(_ seconds: Double, to id: SpeakerID) {
+        change { $0.update(id) { $0.trimSeconds += seconds } }
+    }
+
+    private func change(_ body: (inout SpeakerRoster) -> Void) {
         lock.withLock {
-            calibration = result
-            calibrating = false
+            body(&roster)
+            settings.speakers = roster.known
         }
     }
 
-    private func runCalibration(with peer: UUID) async -> UIState.Calibration {
-        func failed(_ message: String) -> UIState.Calibration { .init(status: "failed", message: message) }
-
-        try? await Task.sleep(for: .milliseconds(200))
-        let command = Calibration.command(nowClusterNs: HostClock.nowNs())
-        async let remote = withCheckedContinuation { continuation in
-            lock.withLock { pendingReport = (command.id, continuation) }
-            link.send(.calibrate(command), to: peer)
-            DispatchQueue.global().asyncAfter(deadline: .now() + 6) { [weak self] in self?.finishReport(nil, id: command.id) }
-        }
-        let a = await Calibration.perform(command, as: .a, output: output) { $0 }
-        guard let b = await remote else { return failed("Follower did not report back") }
-        if let error = a.error ?? b.error { return failed(error) }
-        guard let aA = a.arrivals[.a], let aB = a.arrivals[.b], let bA = b.arrivals[.a], let bB = b.arrivals[.b] else {
-            return failed("no chirps detected")
-        }
-        let (distance, bLate) = Calibration.solve(xA: aB - aA, xB: bB - bA)
-        guard distance < 30, abs(bLate) < 0.2 else {
-            return failed(String(format: "Implausible result (%.2f m, %.1f ms) — try a quieter room", distance, bLate * 1000))
-        }
-        settings.followerTrimSeconds += bLate
-        settings.baselineMeters = distance
-        return .init(status: "done", message: "Follower trim adjusted", baselineMeters: distance, residualMs: bLate * 1000)
+    func add(_ browser: BrowserHost) {
+        lock.withLock { browsers[browser.id] = browser }
     }
 
-    /// Hands the follower's report (or nil: gave up) to the calibration waiting for it. No `id` means any.
-    private func finishReport(_ report: CalibrationReport?, id: UInt64? = nil) {
-        let waiting = lock.withLock { () -> CheckedContinuation<CalibrationReport?, Never>? in
-            guard let pending = pendingReport, id == nil || id == pending.id else { return nil }
-            pendingReport = nil
-            return pending.continuation
-        }
-        waiting?.resume(returning: report)
+    func remove(_ browser: BrowserHost) {
+        lock.withLock { if browsers[browser.id] === browser { browsers[browser.id] = nil } }
     }
 
     // MARK: Clients
 
     func uiState() -> UIState {
-        let playout = output.engine.stats()
         var capture = source.state
         return lock.withLock {
-            let speakers = speakerPositions()
-            var nodes = [UIState.Node(speaker: .a, name: name, role: .leader, clock: ClockStats(samples: 1), playout: playout,
-                                      target: targets[0])]
-            if let follower {
-                nodes.append(UIState.Node(
-                    speaker: .b, name: follower.status?.name ?? "Follower", role: .follower,
-                    clock: follower.status?.clock ?? ClockStats(), playout: follower.status?.playout ?? PlayoutStats(),
-                    target: targets[1]))
+            let speakers = members.map { member in
+                let playout = member.status?.playout ?? PlayoutStats()
+                return UIState.Speaker(
+                    id: member.settings.id, name: member.host.name, device: member.device?.name ?? member.settings.device?.name,
+                    kind: member.kind, connected: isPresent(member), removable: member.output != OutputPlan.main,
+                    chosenRole: member.settings.role, band: member.settings.band, level: member.settings.level,
+                    trimMs: member.settings.trimSeconds * 1000, clock: member.host.status?.clock ?? ClockStats(), playout: playout,
+                    target: renders[member.settings.id] ?? SpeakerRender())
+            }
+            let available = Dictionary(grouping: members) { $0.host.id }.values.flatMap { outputs -> [UIState.AvailableOutput] in
+                let host = outputs[0].host
+                let used = Set(outputs.flatMap { [$0.device?.uid, $0.settings.device?.uid] })
+                return (host.status?.devices ?? []).filter { !used.contains($0.uid) }
+                    .map { UIState.AvailableOutput(host: host.id, hostName: host.name, device: $0) }
+            }.sorted { ($0.hostName, $0.device.name) < ($1.hostName, $1.device.name) }
+            let shown = members.filter(isPresent).map(\.settings.id)
+            let anchored = shown.count > 1 && shown.allSatisfy { anchor($0) != nil }
+            let positions = shown.map { id in
+                (id, (anchored ? anchor(id) : nil) ?? RenderPlanner.assumedPosition(
+                    of: renders[id]?.role ?? .stereo, spacing: settings.baselineMeters ?? 1.5))
             }
             let room = UIState.Room(
-                speakers: [.a: speakers[0], .b: speakers[1]],
+                speakers: Dictionary(uniqueKeysWithValues: positions),
                 listener: pose.map { Vec2(x: $0.position[0], z: $0.position[2]) },
-                head: plan?.head,
-                forward: plan?.facing,
+                head: plan.head,
+                forward: plan.facing,
                 locked: phoneLocked,
                 tracking: phoneConnected ? (pose?.tracking.rawValue ?? "waiting") : "disconnected",
                 poseAgeMs: pose == nil ? nil : Double(HostClock.nowNs() - poseReceivedNs) / 1e6,
-                anchored: anchors[.a] != nil && anchors[.b] != nil)
+                anchored: anchored)
             capture.error = capture.error ?? serverError
             return UIState(
-                leaderName: name, nodes: nodes, room: room, spatialMode: settings.spatialMode,
-                playoutLatencyMs: settings.playoutLatencyMs, masterVolume: settings.masterVolume, music: musicState,
-                capture: capture, calibration: calibration)
+                leaderName: local.name, addresses: addresses, speakers: speakers, availableOutputs: available, outdated: outdated,
+                room: room, spatialMode: settings.spatialMode, playoutLatencyMs: settings.playoutLatencyMs,
+                effectiveLatencyMs: latencyMs, masterVolume: settings.masterVolume, music: musicState, capture: capture,
+                calibration: calibration)
         }
     }
+
+    /// Where other devices reach the web server. TVs and older phones can't look up ".local" names, so the number comes first.
+    private let addresses = [HostNames.localIPv4, HostNames.localHostName].compactMap { $0 }
+        .map { "http://\($0):\(SyncConstants.httpPort)" }
 
     /// Runs a client's command; the optional reply goes only to the sender.
     func handle(command: UICommand) async -> UIReply? {
@@ -275,21 +305,49 @@ final class LeaderNode: Node, @unchecked Sendable {
             case "spatialMode":
                 if let mode = command.text.flatMap(SpatialMode.init(rawValue:)) { settings.spatialMode = mode }
             case "playoutLatency":
-                if let ms = command.value { settings.playoutLatencyMs = min(1_000, max(80, ms)) }
+                let range = SyncConstants.playoutLatencyRangeMs
+                if let ms = command.value { settings.playoutLatencyMs = min(range.upperBound, max(range.lowerBound, ms)) }
             case "masterVolume":
-                guard let volume = command.value else { break }
-                settings.masterVolume = min(1, max(0, volume))
-                output.engine.setMaster(settings.masterVolume)
+                if let volume = command.value { settings.masterVolume = min(1, max(0, volume)) }
             case "calibrateSync":
                 Task { await calibrateSync() }
-            case "resetTrim":
-                settings.followerTrimSeconds = 0
-                lock.withLock { calibration = .init(message: "Trim reset") }
+            case "speakerRole", "speakerBand", "speakerLevel", "speakerTrim", "removeSpeaker", "identify", "addOutput":
+                return handle(speakerCommand: command)
             default:
                 return .error("Unknown command \(command.cmd)")
             }
         } catch {
             return .error("\(error)")
+        }
+        return nil
+    }
+
+    private func handle(speakerCommand command: UICommand) -> UIReply? {
+        if command.cmd == "addOutput" {
+            let main = lock.withLock { members.first { $0.host.id == command.host && $0.output == OutputPlan.main } }
+            guard let main, let device = main.host.status?.devices.first(where: { $0.uid == command.device }) else {
+                return .error("That output isn't connected anymore")
+            }
+            change { $0.addOutput(device, to: main.host.id, mainDevice: main.device) }
+            return nil
+        }
+        guard let id = command.speaker, let member = lock.withLock({ members.first { $0.settings.id == id } }) else {
+            return .error("That speaker isn't connected anymore")
+        }
+        switch command.cmd {
+        case "speakerRole":
+            change { $0.update(id) { $0.role = command.text.flatMap(SpeakerRole.init(rawValue:)) } }
+        case "speakerBand":
+            guard let band = command.band, band.count == 2, band[0] >= 20, band[1] <= 20_000, band[0] < band[1] else { break }
+            change { $0.update(id) { $0.band = band } }
+        case "speakerLevel":
+            if let level = command.value { change { $0.update(id) { $0.level = min(1, max(0, level)) } } }
+        case "speakerTrim":
+            if let ms = command.value { change { $0.update(id) { $0.trimSeconds = min(2_500, max(-500, ms)) / 1000 } } }
+        case "removeSpeaker":
+            change { $0.removeOutput(id) }
+        default: // identify
+            member.host.play(ChirpCommand(output: member.output, up: true, startClusterNs: HostClock.nowNs() + Int64((latencyMs + 200) * 1e6)))
         }
         return nil
     }

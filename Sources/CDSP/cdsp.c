@@ -6,13 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { FRAME_BYTES = 2 * sizeof(float) };
-
 // MARK: - Block FIFO
 
 struct ss_block_fifo {
-    int32_t max_frames;
-    int32_t count;
+    int32_t channels, max_frames, count;
     int64_t *host_ns;
     int32_t *frames;
     float *data;
@@ -21,13 +18,14 @@ struct ss_block_fifo {
     _Atomic(int64_t) dropped;
 };
 
-ss_block_fifo *ss_block_fifo_create(int32_t max_frames_per_block, int32_t block_count) {
+ss_block_fifo *ss_block_fifo_create(int32_t channels, int32_t max_frames_per_block, int32_t block_count) {
     ss_block_fifo *f = calloc(1, sizeof *f);
+    f->channels = channels;
     f->max_frames = max_frames_per_block;
     f->count = block_count + 1; // one slot stays empty to distinguish full from empty
     f->host_ns = calloc((size_t)f->count, sizeof *f->host_ns);
     f->frames = calloc((size_t)f->count, sizeof *f->frames);
-    f->data = calloc((size_t)f->count * (size_t)max_frames_per_block, FRAME_BYTES);
+    f->data = calloc((size_t)f->count * (size_t)max_frames_per_block, (size_t)channels * sizeof(float));
     return f;
 }
 
@@ -38,9 +36,14 @@ void ss_block_fifo_destroy(ss_block_fifo *f) {
     free(f);
 }
 
-static float *fifo_block(const ss_block_fifo *f, int32_t slot) { return f->data + (int64_t)slot * f->max_frames * 2; }
+static float *fifo_block(const ss_block_fifo *f, int32_t slot) {
+    return f->data + (int64_t)slot * f->max_frames * f->channels;
+}
+static size_t fifo_bytes(const ss_block_fifo *f, int32_t frames) {
+    return (size_t)frames * (size_t)f->channels * sizeof(float);
+}
 
-int32_t ss_block_fifo_push(ss_block_fifo *f, int64_t host_ns, const float *stereo, int32_t frames) {
+int32_t ss_block_fifo_push(ss_block_fifo *f, int64_t host_ns, const float *samples, int32_t frames) {
     const int32_t head = f->head, next = (head + 1) % f->count;
     if (next == f->tail || frames > f->max_frames || frames <= 0) {
         f->dropped++;
@@ -48,7 +51,7 @@ int32_t ss_block_fifo_push(ss_block_fifo *f, int64_t host_ns, const float *stere
     }
     f->host_ns[head] = host_ns;
     f->frames[head] = frames;
-    memcpy(fifo_block(f, head), stereo, (size_t)frames * FRAME_BYTES);
+    memcpy(fifo_block(f, head), samples, fifo_bytes(f, frames));
     f->head = next;
     return 1;
 }
@@ -58,7 +61,7 @@ int32_t ss_block_fifo_pop(ss_block_fifo *f, int64_t *host_ns, float *out, int32_
     if (tail == f->head) return -1;
     const int32_t n = f->frames[tail] < max_frames ? f->frames[tail] : max_frames;
     *host_ns = f->host_ns[tail];
-    memcpy(out, fifo_block(f, tail), (size_t)n * FRAME_BYTES);
+    memcpy(out, fifo_block(f, tail), fifo_bytes(f, n));
     f->tail = (tail + 1) % f->count;
     return n;
 }
@@ -68,7 +71,7 @@ int64_t ss_block_fifo_dropped(const ss_block_fifo *f) { return f->dropped; }
 // MARK: - Seqlock
 
 /// Hands a small struct from one writer to other threads without locks. `seq` is odd while a write is under way.
-enum { SEQ_WORDS = 9 };
+enum { SEQ_WORDS = 12 };
 typedef struct {
     _Atomic(uint64_t) seq;
     _Atomic(uint64_t) words[SEQ_WORDS];
@@ -109,11 +112,14 @@ static const double RESYNC_SECONDS = 0.005;
 static const double DELAY_SLEW = 0.001; // seconds of delay change per second (<2 cents pitch)
 static const double GAIN_TAU = 0.03;
 static const double MIX_TAU = 0.15;
+// Fourth-order Butterworth, as two biquads per band edge.
+static const double BUTTERWORTH_Q[2] = {0.54119610, 1.30656296};
 
 typedef struct {
     int64_t index, pts, write_end;
     double npf; // cluster ns per frame
     uint32_t generation; // bumped by each reset
+    int32_t channels;
     int32_t valid;
 } anchor;
 
@@ -123,11 +129,12 @@ typedef struct {
 } clock_map;
 
 typedef struct {
-    double delay_s;
-    float gain, mix_l, mix_r;
-} render_target;
+    double b0, b1, b2, a1, a2;
+    double z1[2], z2[2]; // per output channel
+} biquad;
 
-_Static_assert(sizeof(ss_playout_stats) <= SEQ_WORDS * 8 && sizeof(anchor) <= SEQ_WORDS * 8, "raise SEQ_WORDS");
+_Static_assert(sizeof(ss_playout_stats) <= SEQ_WORDS * 8 && sizeof(anchor) <= SEQ_WORDS * 8 &&
+                   sizeof(ss_render) <= SEQ_WORDS * 8, "raise SEQ_WORDS");
 
 struct ss_playout {
     int64_t capacity, mask;
@@ -146,25 +153,31 @@ struct ss_playout {
 
     // Render thread only.
     clock_map clock;
-    render_target target;
+    ss_render target;
     ss_playout_stats stats;
     uint32_t generation;
     double pos, integral, delay_s;
-    float gain, mix_l, mix_r, master;
+    float gain, mix[2][SS_MAX_CHANNELS], master;
+    biquad filters[4]; // two for the low edge, two for the high edge
+    float filter_low, filter_high;
+    double filter_rate;
+    float env_fast, env_slow, gate;
 };
 
 ss_playout *ss_playout_create(int64_t capacity_frames, int32_t overlay_capacity) {
     ss_playout *p = calloc(1, sizeof *p);
     for (p->capacity = 1; p->capacity < capacity_frames;) p->capacity <<= 1;
     p->mask = p->capacity - 1;
-    p->data = calloc((size_t)p->capacity, FRAME_BYTES);
+    p->data = calloc((size_t)p->capacity, SS_MAX_CHANNELS * sizeof(float));
     p->overlay_capacity = overlay_capacity;
     p->overlay = calloc((size_t)overlay_capacity, sizeof(float));
     ss_playout_set_clock_map(p, 0, 0, 1);
-    ss_playout_set_render(p, 0, 1, 0.5f, 0.5f);
-    p->mix_l = p->mix_r = 0.5f;
+    ss_playout_set_render(p, &(ss_render){.gain = 1.0f, .mix = {{0.5f, 0.5f}, {0.5f, 0.5f}}});
+    seq_read(&p->target_lock, &p->target, sizeof p->target);
+    memcpy(p->mix, p->target.mix, sizeof p->mix);
     p->master = p->master_target = 1.0f;
     p->generation = UINT32_MAX;
+    p->written.channels = 2;
     return p;
 }
 
@@ -174,24 +187,29 @@ void ss_playout_destroy(ss_playout *p) {
     free(p);
 }
 
-static inline float *frame_at(const ss_playout *p, int64_t index) { return p->data + (index & p->mask) * 2; }
+static inline float *frame_at(const ss_playout *p, int32_t channels, int64_t index) {
+    return p->data + (index & p->mask) * channels;
+}
 
-void ss_playout_reset(ss_playout *p) {
-    p->written = (anchor){.generation = p->written.generation + 1};
+void ss_playout_reset(ss_playout *p, int32_t channels) {
+    channels = channels < 1 ? 1 : channels > SS_MAX_CHANNELS ? SS_MAX_CHANNELS : channels;
+    p->written = (anchor){.generation = p->written.generation + 1, .channels = channels};
     seq_write(&p->anchor_lock, &p->written, sizeof p->written);
-    memset(p->data, 0, (size_t)p->capacity * FRAME_BYTES);
+    memset(p->data, 0, (size_t)p->capacity * (size_t)channels * sizeof(float));
 }
 
 void ss_playout_write(ss_playout *p, int64_t index, const float *src, int32_t frames, int64_t pts_ns,
                       double ns_per_frame) {
     anchor *w = &p->written;
+    const int32_t ch = w->channels;
+    const size_t frame_bytes = (size_t)ch * sizeof(float);
     if (w->valid && index > w->write_end) {
         // Silence the gap so stale audio from a previous lap is never played.
         int64_t gap = index - w->write_end;
         if (gap > p->capacity) gap = p->capacity;
-        for (int64_t i = index - gap; i < index; i++) memset(frame_at(p, i), 0, FRAME_BYTES);
+        for (int64_t i = index - gap; i < index; i++) memset(frame_at(p, ch, i), 0, frame_bytes);
     }
-    for (int32_t k = 0; k < frames; k++) memcpy(frame_at(p, index + k), src + (int64_t)k * 2, FRAME_BYTES);
+    for (int32_t k = 0; k < frames; k++) memcpy(frame_at(p, ch, index + k), src + (int64_t)k * ch, frame_bytes);
 
     if (!w->valid || index + frames > w->write_end) w->write_end = index + frames;
     w->index = index;
@@ -205,8 +223,8 @@ void ss_playout_set_clock_map(ss_playout *p, int64_t local_ref_ns, int64_t clust
     seq_write(&p->clock_lock, &(clock_map){local_ref_ns, cluster_ref_ns, rate}, sizeof(clock_map));
 }
 
-void ss_playout_set_render(ss_playout *p, double delay_s, float gain, float mix_l, float mix_r) {
-    seq_write(&p->target_lock, &(render_target){delay_s, gain, mix_l, mix_r}, sizeof(render_target));
+void ss_playout_set_render(ss_playout *p, const ss_render *render) {
+    seq_write(&p->target_lock, render, sizeof *render);
 }
 
 void ss_playout_set_output_latency_ns(ss_playout *p, int64_t ns) { p->out_latency_ns = ns; }
@@ -239,14 +257,67 @@ static inline float smooth(float current, float target, float coeff) {
     return fabsf(target - next) < 1e-6f ? target : next;
 }
 
-/// Cubic interpolation of one channel between frames `i` and `i + 1`.
-static inline float cubic(const ss_playout *p, int64_t i, int channel, float t) {
-    const float xm1 = frame_at(p, i - 1)[channel], x0 = frame_at(p, i)[channel];
-    const float x1 = frame_at(p, i + 1)[channel], x2 = frame_at(p, i + 2)[channel];
+/// Cubic interpolation between x0 and x1.
+static inline float cubic(float xm1, float x0, float x1, float x2, float t) {
     float c1 = 0.5f * (x1 - xm1);
     float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
     float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
     return ((c3 * t + c2) * t + c1) * t + x0;
+}
+
+/// Second-order low- or high-pass (RBJ cookbook). Keeps the running state so moving an edge doesn't click.
+static void set_edge(biquad *f, bool high_pass, double hz, double q, double rate) {
+    const double w = 2.0 * M_PI * fmin(hz, 0.45 * rate) / rate, c = cos(w), alpha = sin(w) / (2.0 * q);
+    const double a0 = 1.0 + alpha, b = high_pass ? 1.0 + c : 1.0 - c;
+    f->b0 = f->b2 = b / 2.0 / a0;
+    f->b1 = (high_pass ? -b : b) / a0;
+    f->a1 = -2.0 * c / a0;
+    f->a2 = (1.0 - alpha) / a0;
+}
+
+static inline double run_biquad(biquad *f, int side, double x) {
+    const double y = f->b0 * x + f->z1[side];
+    f->z1[side] = f->b1 * x - f->a1 * y + f->z2[side];
+    f->z2[side] = f->b2 * x - f->a2 * y;
+    return y;
+}
+
+/// Limits stereo `out` to the target's frequency range.
+static void apply_band(ss_playout *p, float *out, int32_t frames, double rate) {
+    const float edges[2] = {p->target.low_hz, p->target.high_hz};
+    if (edges[0] != p->filter_low || edges[1] != p->filter_high || rate != p->filter_rate) {
+        for (int k = 0; k < 4; k++) {
+            const float hz = edges[k / 2];
+            if (hz > 0.0f) set_edge(&p->filters[k], k < 2, hz, BUTTERWORTH_Q[k % 2], rate);
+            else p->filters[k] = (biquad){0};
+        }
+        p->filter_low = edges[0];
+        p->filter_high = edges[1];
+        p->filter_rate = rate;
+    }
+    for (int k = 0; k < 4; k++) {
+        if (edges[k / 2] <= 0.0f) continue;
+        for (int32_t i = 0; i < frames * 2; i++) out[i] = (float)run_biquad(&p->filters[k], i & 1, out[i]);
+    }
+}
+
+/// Lets sudden sounds through and holds back steady ones: opens while the level is well above its recent average.
+static void apply_punch(ss_playout *p, float *out, int32_t frames, double rate) {
+    const float punch = p->target.punch;
+    if (punch <= 0.0f) return;
+    const float attack = (float)(1.0 - exp(-1.0 / (0.001 * rate))), release = (float)(1.0 - exp(-1.0 / (0.08 * rate)));
+    const float average = (float)(1.0 - exp(-1.0 / (0.25 * rate)));
+    for (int32_t k = 0; k < frames; k++) {
+        float *s = out + (int64_t)k * 2;
+        const float level = fmaxf(fabsf(s[0]), fabsf(s[1]));
+        p->env_fast = smooth(p->env_fast, level, level > p->env_fast ? attack : release);
+        p->env_slow = smooth(p->env_slow, p->env_fast, average);
+        const float open = fminf(1.0f, fmaxf(0.0f, p->env_fast / (p->env_slow + 1e-4f) - 1.4f));
+        p->gate = smooth(p->gate, open, open > p->gate ? attack : release);
+        const float g = 1.0f - punch * (1.0f - p->gate);
+        s[0] *= g;
+        s[1] *= g;
+    }
 }
 
 void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frames, double out_rate) {
@@ -262,7 +333,7 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
     anchor a;
     if (!seq_read(&p->anchor_lock, &a, sizeof a) || !a.valid || a.npf <= 0.0) {
         p->stats.locked = 0;
-        memset(out, 0, (size_t)frames * sizeof(float));
+        memset(out, 0, (size_t)frames * 2 * sizeof(float));
     } else {
         if (a.generation != p->generation) {
             p->stats.locked = 0;
@@ -294,29 +365,44 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
         const double max_slew = DELAY_SLEW / out_rate;
         const int64_t lo = a.write_end - p->capacity + 1;
         const int64_t hi = a.write_end - 3;
+        const int32_t ch = a.channels;
         bool underrun = false;
+        // Only the channels this speaker plays, or is fading out, need reading.
+        int32_t used[SS_MAX_CHANNELS], used_count = 0;
+        for (int32_t c = 0; c < ch; c++) {
+            if (p->mix[0][c] != 0.0f || p->mix[1][c] != 0.0f || p->target.mix[0][c] != 0.0f || p->target.mix[1][c] != 0.0f)
+                used[used_count++] = c;
+        }
 
         for (int32_t k = 0; k < frames; k++) {
             p->delay_s += clamp(p->target.delay_s - p->delay_s, max_slew);
             p->gain = smooth(p->gain, p->target.gain, a_gain);
             p->master = smooth(p->master, master_target, a_gain);
-            p->mix_l = smooth(p->mix_l, p->target.mix_l, a_mix);
-            p->mix_r = smooth(p->mix_r, p->target.mix_r, a_mix);
 
             const double rp = p->pos - p->delay_s * src_rate;
             const double fl = floor(rp);
             const int64_t i = (int64_t)fl;
             const float t = (float)(rp - fl);
+            const bool ready = i >= lo && i <= hi;
             float left = 0.0f, right = 0.0f;
-            if (i >= lo && i <= hi) {
-                left = cubic(p, i, 0, t);
-                right = cubic(p, i, 1, t);
-            } else {
-                underrun = true;
+            for (int32_t u = 0; u < used_count; u++) {
+                const int32_t c = used[u];
+                p->mix[0][c] = smooth(p->mix[0][c], p->target.mix[0][c], a_mix);
+                p->mix[1][c] = smooth(p->mix[1][c], p->target.mix[1][c], a_mix);
+                if (!ready) continue;
+                const float x = cubic(frame_at(p, ch, i - 1)[c], frame_at(p, ch, i)[c], frame_at(p, ch, i + 1)[c],
+                                      frame_at(p, ch, i + 2)[c], t);
+                left += p->mix[0][c] * x;
+                right += p->mix[1][c] * x;
             }
-            out[k] = (p->mix_l * left + p->mix_r * right) * p->gain * p->master;
+            underrun |= !ready;
+            const float level = p->gain * p->master;
+            out[k * 2] = left * level;
+            out[k * 2 + 1] = right * level;
             p->pos += step;
         }
+        apply_band(p, out, frames, out_rate);
+        apply_punch(p, out, frames, out_rate);
         p->stats.underruns += underrun;
         p->stats.error_ms = err_s * 1000.0;
         p->stats.ratio_ppm = correction * 1e6;
@@ -324,8 +410,6 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
     }
     p->stats.delay_ms = p->delay_s * 1000.0;
     p->stats.gain = p->gain;
-    p->stats.mix_l = p->mix_l;
-    p->stats.mix_r = p->mix_r;
     seq_write(&p->stats_lock, &p->stats, sizeof p->stats);
 
     // One-shot overlay, positioned in cluster time independently of the music stream.
@@ -339,13 +423,15 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
             if (x >= 0.0 && x < (double)(len - 1)) {
                 const int32_t i = (int32_t)x;
                 const float t = (float)(x - (double)i);
-                out[k] += p->overlay[i] + (p->overlay[i + 1] - p->overlay[i]) * t;
+                const float s = p->overlay[i] + (p->overlay[i + 1] - p->overlay[i]) * t;
+                out[k * 2] += s;
+                out[k * 2 + 1] += s;
             }
         }
         if ((t0 + (double)frames * out_ns) / onpf >= (double)len) p->overlay_armed = 0;
     }
 
     float peak = 0.0f;
-    for (int32_t k = 0; k < frames; k++) peak = fmaxf(peak, fabsf(out[k]));
+    for (int32_t k = 0; k < frames * 2; k++) peak = fmaxf(peak, fabsf(out[k]));
     if (peak > p->peak) p->peak = peak;
 }

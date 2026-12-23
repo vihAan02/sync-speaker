@@ -1,77 +1,47 @@
-import CDSP
 import CoreAudio
 import Foundation
+import Synchronization
 
-/// Plays a node's `PlayoutEngine` on the default output device. Every channel of the device gets the node's mono feed.
+/// Plays one `PlayoutEngine` on one output device.
 final class AudioOutput: @unchecked Sendable {
     let engine = PlayoutEngine()
-    private(set) var deviceName = ""
-    private(set) var sampleRate = 48_000.0
 
-    private static let maxFrames = 8192
-    private let scratch = UnsafeMutablePointer<Float>.allocate(capacity: maxFrames)
-    private var device = AudioObjectID.unknown
-    private var procID: AudioDeviceIOProcID?
+    /// The device it is playing on, or nil.
+    var device: OutputDevice? { current.withLock { $0?.device } }
 
-    deinit {
-        stop()
-        scratch.deallocate()
-    }
+    private let current = Mutex<(id: AudioObjectID, device: OutputDevice, sampleRate: Double, procID: AudioDeviceIOProcID)?>(nil)
 
-    func start() throws {
-        guard procID == nil else { return }
-        let device = try AudioObjectID.defaultOutput()
-        let rate = try device.nominalSampleRate()
-        guard rate > 0 else { throw AudioError("Output device has no sample rate") }
-        self.device = device
-        deviceName = (try? device.getString(kAudioObjectPropertyName)) ?? "Unknown"
-        sampleRate = rate
-        engine.setOutputLatency(seconds: device.outputLatency())
+    deinit { run(on: nil) }
 
-        let (playout, scratch) = (engine.playout, scratch)
-        try check(AudioDeviceCreateIOProcIDWithBlock(&procID, device, nil) { _, _, _, output, outputTime in
-            Self.ioBlock(output: output, time: outputTime, playout: playout, scratch: scratch, sampleRate: rate)
-        }, "AudioDeviceCreateIOProcIDWithBlock(output)")
-        do {
-            try check(AudioDeviceStart(device, procID), "AudioDeviceStart(output)")
-        } catch {
-            stop()
-            throw error
+    /// Moves to another device, or stops when it is nil. Does nothing if it already plays there at the same rate.
+    /// Call from one thread; opening a device such as a Bluetooth speaker can take a second.
+    func run(on target: (id: AudioObjectID, device: OutputDevice)?) {
+        let rate = target.flatMap { try? $0.id.nominalSampleRate() } ?? 0
+        if let playing = current.withLock({ $0 }) {
+            if playing.id == target?.id, playing.sampleRate == rate { return }
+            current.withLock { $0 = nil }
+            AudioDeviceStop(playing.id, playing.procID)
+            AudioDeviceDestroyIOProcID(playing.id, playing.procID)
         }
-    }
+        guard let target, rate > 0 else { return }
+        engine.setOutputLatency(seconds: target.id.outputLatency())
 
-    func stop() {
-        guard let procID else { return }
-        AudioDeviceStop(device, procID)
-        AudioDeviceDestroyIOProcID(device, procID)
-        self.procID = nil
-    }
-
-    /// Restarts when the user switches the default output device or its sample rate.
-    func restartIfDeviceChanged() {
-        guard procID != nil, let current = try? AudioObjectID.defaultOutput(),
-              current != device || (try? current.nominalSampleRate()) != sampleRate else { return }
-        stop()
-        try? start()
-    }
-
-    // Runs on the HAL IO thread: no allocation, no locks, no Swift object access.
-    private static func ioBlock(output: UnsafeMutablePointer<AudioBufferList>, time: UnsafePointer<AudioTimeStamp>,
-                                playout: OpaquePointer, scratch: UnsafeMutablePointer<Float>, sampleRate: Double) {
-        let buffers = UnsafeMutableAudioBufferListPointer(output)
-        guard let first = buffers.first, first.mNumberChannels > 0 else { return }
-        let frames = min(Int(first.mDataByteSize) / (4 * Int(first.mNumberChannels)), maxFrames)
-        guard let hostNs = time.pointee.hostNs else {
-            for b in buffers { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
+        let renderer = engine.renderer
+        var procID: AudioDeviceIOProcID?
+        let created = AudioDeviceCreateIOProcIDWithBlock(&procID, target.id, nil) { _, _, _, output, outputTime in
+            renderer.render(into: output, at: outputTime.pointee, sampleRate: rate)
+        }
+        guard created == noErr, let procID else { return }
+        guard AudioDeviceStart(target.id, procID) == noErr else {
+            AudioDeviceDestroyIOProcID(target.id, procID)
             return
         }
-        ss_playout_render(playout, hostNs, scratch, Int32(frames), sampleRate)
-        for b in buffers {
-            guard let data = b.mData?.assumingMemoryBound(to: Float.self) else { continue }
-            let ch = Int(b.mNumberChannels)
-            for f in 0..<frames {
-                for c in 0..<ch { data[f * ch + c] = scratch[f] }
-            }
-        }
+        current.withLock { $0 = (target.id, target.device, rate, procID) }
+    }
+
+    func play(_ chirp: ChirpCommand) {
+        guard let rate = current.withLock({ $0?.sampleRate }) else { return }
+        engine.scheduleOverlay(Chirp.samples(up: chirp.up, sampleRate: rate, amplitude: 0.35), sampleRate: rate,
+                               startClusterNs: chirp.startClusterNs)
     }
 }

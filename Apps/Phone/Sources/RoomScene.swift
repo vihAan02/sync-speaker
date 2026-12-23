@@ -30,13 +30,23 @@ enum RoomScene {
         surfaceMaterial(wallColor.withAlphaComponent(0.35), lines: false),
     ]
 
+    /// Blue on the left, orange on the right, violet for the special parts.
+    static func color(for role: SpeakerRole) -> UIColor {
+        switch role {
+        case .left, .sideLeft, .backLeft: classColors[1]
+        case .right, .sideRight, .backRight: classColors[4]
+        case .subwoofer, .effects, .band: classColors[3]
+        case .stereo, .mono, .center: UIColor(white: 0.85, alpha: 1)
+        }
+    }
+
     private static func surfaceMaterial(_ color: UIColor, lines: Bool) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .constant
         material.diffuse.contents = color
         material.isDoubleSided = true
         material.fillMode = lines ? .lines : .fill
-        // Translucent overlay: don't hide the MacBook markers behind walls or desks.
+        // Translucent overlay: don't hide the speaker markers behind walls or desks.
         material.writesToDepthBuffer = false
         return material
     }
@@ -118,7 +128,7 @@ enum RoomScene {
     }
 }
 
-/// A virtual MacBook at a placed speaker, with a floating badge, sound waves and a path to the listener.
+/// A placed speaker: a virtual MacBook, TV or speaker box, with a floating badge, sound waves and a path to the listener.
 final class SpeakerMarker {
     let speaker: SpeakerID
     let node = SCNNode()
@@ -128,6 +138,7 @@ final class SpeakerMarker {
     private let path = SCNNode()
     private let waveMaterial = SCNMaterial()
     private let pathMaterial = SCNMaterial()
+    private var kind: SpeakerKind?
     private var label = ""
     private var tint = UIColor.white
 
@@ -136,7 +147,7 @@ final class SpeakerMarker {
     init(speaker: SpeakerID) {
         self.speaker = speaker
         node.name = Self.prefix + speaker.rawValue
-        buildModel()
+        node.addChildNode(model)
         buildBadge()
         buildWaves()
         buildPath()
@@ -160,13 +171,17 @@ final class SpeakerMarker {
 
     func update(overlay: RoomOverlay, camera: SIMD3<Float>, time: TimeInterval, refreshLabel: Bool) {
         let distance = simd_distance(node.simdWorldPosition.ground, camera.ground)
-        let render = overlay.speakers[speaker]
+        let render = overlay.renders[speaker]
         let listening = overlay.phase == .listening
+        let newKind = overlay.kinds[speaker] ?? kind ?? .mac
+        if newKind != kind {
+            kind = newKind
+            buildModel(newKind)
+        }
 
-        let newTint: UIColor = switch (overlay.phase, render?.channel) {
-        case (.listening, .left?): Self.leftColor
-        case (.listening, .right?): Self.rightColor
-        case (.placing, _) where overlay.selected == speaker: Self.selectedColor
+        let newTint: UIColor = switch (overlay.phase, render?.role) {
+        case (.listening, let role?): RoomScene.color(for: role)
+        case (.placing, _) where overlay.selected == speaker: RoomScene.floorColor
         default: .white
         }
         if newTint != tint {
@@ -179,11 +194,7 @@ final class SpeakerMarker {
             var chip: String?
             var detail = String(format: "%.2f m away", distance)
             if listening, let render {
-                chip = switch render.channel {
-                case .left: "Left"
-                case .right: "Right"
-                case .mono: "Mono"
-                }
+                chip = render.role.shortName
                 let db = 20 * log10(max(render.gain, 0.001))
                 detail = String(format: "%.2f m · %.1f ms · %+.1f dB", distance, render.delaySeconds * 1000, db)
             } else if overlay.phase == .placing {
@@ -192,12 +203,12 @@ final class SpeakerMarker {
             let text = [chip ?? "", detail].joined(separator: "|")
             if text != label {
                 label = text
-                let image = Self.badgeImage(title: "MacBook \(speaker.rawValue)", chip: chip, chipColor: tint, detail: detail)
+                let image = Self.badgeImage(title: "Speaker \(speaker.rawValue)", chip: chip, chipColor: tint, detail: detail)
                 badge.geometry?.firstMaterial?.diffuse.contents = image
             }
         }
 
-        // Sound travels from the MacBook toward the listener's chest, just below the phone.
+        // Sound travels from the speaker toward the listener's chest, just below the phone.
         let listener = camera - SIMD3(0, 0.3, 0)
         waves.isHidden = !listening
         path.isHidden = !(listening && overlay.following) || distance < 0.3
@@ -223,11 +234,8 @@ final class SpeakerMarker {
 
     // MARK: Building
 
-    static let leftColor = RoomScene.wallColor
-    static let rightColor = RoomScene.tableColor
-    static let selectedColor = RoomScene.floorColor
-
-    private func buildModel() {
+    private func buildModel(_ kind: SpeakerKind) {
+        model.childNodes.forEach { $0.removeFromParentNode() }
         func solid(white: CGFloat, roughness: CGFloat) -> SCNMaterial {
             let material = SCNMaterial()
             material.lightingModel = .physicallyBased
@@ -255,7 +263,24 @@ final class SpeakerMarker {
             parent.addChildNode(part)
             return part
         }
-        // MacBook Air proportions, in meters. The screen faces +Z, toward the person who placed it.
+        // In meters. The front faces +Z, toward the person who placed it.
+        guard kind == .mac || kind == .computer else {
+            let (width, height, depth): (CGFloat, CGFloat, CGFloat) = switch kind {
+            case .tv: (0.8, 0.48, 0.03)
+            case .phone, .tablet: (0.09, 0.17, 0.01)
+            default: (0.2, 0.3, 0.18)
+            }
+            badge.position.y = Float(height) + 0.12
+            add(SCNBox(width: width, height: height, length: depth, chamferRadius: 0.004), dark, to: model, y: Float(height / 2), z: 0)
+            let face = min(width, height * 560 / 360) * 0.9
+            add(SCNPlane(width: face, height: face * 360 / 560), screen, to: model, y: Float(height / 2), z: Float(depth / 2) + 0.001)
+            // Invisible, slightly larger box so the marker is easy to tap.
+            add(SCNBox(width: width + 0.08, height: height + 0.08, length: depth + 0.08, chamferRadius: 0), invisible, to: model,
+                y: Float(height / 2), z: 0)
+            return
+        }
+        // MacBook Air proportions.
+        badge.position.y = 0.36
         add(SCNBox(width: 0.304, height: 0.012, length: 0.215, chamferRadius: 0.004), aluminium, to: model, y: 0.006, z: 0)
         add(SCNBox(width: 0.27, height: 0.001, length: 0.095, chamferRadius: 0.002), dark, to: model, y: 0.0125, z: -0.03)
         add(SCNBox(width: 0.125, height: 0.001, length: 0.075, chamferRadius: 0.003), dark, to: model, y: 0.0125, z: 0.06)
@@ -264,9 +289,7 @@ final class SpeakerMarker {
         hinge.eulerAngles.x = -0.3
         add(SCNBox(width: 0.304, height: 0.205, length: 0.006, chamferRadius: 0.003), aluminium, to: hinge, y: 0.1025, z: 0)
         add(SCNPlane(width: 0.28, height: 0.18), screen, to: hinge, y: 0.1025, z: 0.0035)
-        // Invisible, slightly larger box so the marker is easy to tap.
         add(SCNBox(width: 0.36, height: 0.26, length: 0.28, chamferRadius: 0), invisible, to: model, y: 0.12, z: 0)
-        node.addChildNode(model)
     }
 
     private func buildBadge() {
@@ -277,7 +300,6 @@ final class SpeakerMarker {
         material.readsFromDepthBuffer = false
         plane.firstMaterial = material
         badge.geometry = plane
-        badge.position = SCNVector3(0, 0.36, 0)
         badge.renderingOrder = 10
         badge.constraints = [SCNBillboardConstraint()]
         node.addChildNode(badge)

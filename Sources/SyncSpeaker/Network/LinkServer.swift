@@ -3,12 +3,9 @@ import Network
 
 /// Leader side: accepts followers and advertises the cluster over Bonjour.
 final class LinkServer: @unchecked Sendable {
-    var onControl: (@Sendable (UUID, ControlMessage) -> Void)?
-    var onPeersChanged: (@Sendable () -> Void)?
-
     private let queue = DispatchQueue(label: "syncspeaker.link.server", qos: .userInteractive)
     private let lock = NSLock()
-    private var peers: [UUID: (hello: NodeHello?, connection: LinkConnection)] = [:]
+    private var connections: [UUID: (link: LinkConnection, host: FollowerHost?)] = [:]
     private var listener: NWListener?
 
     func start(serviceName: String, hostName: String) throws {
@@ -23,40 +20,36 @@ final class LinkServer: @unchecked Sendable {
     func stop() {
         listener?.cancel()
         listener = nil
-        lock.withLock { peers.values.map(\.connection) }.forEach { $0.cancel() }
+        lock.withLock { connections.values.map(\.link) }.forEach { $0.cancel() }
     }
 
-    /// Connections that have introduced themselves as followers.
-    var followers: [UUID] {
-        lock.withLock { peers.filter { $0.value.hello?.role == .follower }.map(\.key) }
-    }
-
-    func send(_ message: ControlMessage, to id: UUID) {
-        lock.withLock { peers[id] }?.connection.send(message)
-    }
-
-    func broadcastAudio(_ payload: Data) {
-        lock.withLock { peers.values.map(\.connection) }.forEach { $0.sendAudio(payload) }
+    /// Devices that have introduced themselves.
+    var followers: [FollowerHost] {
+        lock.withLock { connections.values.compactMap(\.host) }
     }
 
     private func accept(_ nw: NWConnection) {
         let link = LinkConnection(connection: nw, queue: queue) { [weak self] link, event in
             guard let self else { return }
             switch event {
-            case .control(let message):
-                if case .hello(let hello) = message {
-                    self.lock.withLock { self.peers[link.id]?.hello = hello }
-                    self.onPeersChanged?()
+            case .control(.hello(let hello)):
+                let old = self.lock.withLock { () -> [LinkConnection] in
+                    // A device that lost its connection and came back replaces its old self.
+                    let old = self.connections.filter { $0.key != link.id && $0.value.host?.id == hello.nodeID }
+                    for id in old.keys { self.connections[id] = nil }
+                    self.connections[link.id]?.host = FollowerHost(hello: hello, connection: link)
+                    return old.values.map(\.link)
                 }
-                self.onControl?(link.id, message)
+                old.forEach { $0.cancel() }
+            case .control(let message):
+                self.lock.withLock { self.connections[link.id]?.host }?.handle(message)
             case .closed:
-                self.lock.withLock { self.peers[link.id] = nil }
-                self.onPeersChanged?()
+                self.lock.withLock { self.connections[link.id] = nil }
             case .ready, .audio:
                 break
             }
         }
-        lock.withLock { peers[link.id] = (nil, link) }
+        lock.withLock { connections[link.id] = (link, nil) }
         link.start()
     }
 }

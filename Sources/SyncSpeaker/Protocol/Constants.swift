@@ -6,19 +6,16 @@ enum SyncConstants {
     static let linkPort: UInt16 = 47810
     static let clockPort: UInt16 = 47811
     static let httpPort: UInt16 = 8080
+    /// Devices on a different version of the leader's link messages are asked to update.
+    static let linkVersion = 2
 
     static let defaultPlayoutLatencyMs = 300.0
+    static let playoutLatencyRangeMs = 40.0...3_000.0
     static let speedOfSound = 343.0
 }
 
 enum NodeRole: String, Codable {
     case leader, follower
-}
-
-/// v1 supports exactly two speakers: the leader is A, the follower is B.
-enum SpeakerID: String, Codable, CodingKeyRepresentable, CaseIterable {
-    case a = "A"
-    case b = "B"
 }
 
 enum SpatialMode: String, Codable {

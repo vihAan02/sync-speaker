@@ -10,6 +10,13 @@ struct DiscoveredLeader: Identifiable, Hashable {
     var httpPort: Int
 }
 
+/// A speaker that can be placed in the room.
+struct RoomSpeaker: Identifiable, Equatable {
+    var id: SpeakerID
+    var name: String
+    var kind: SpeakerKind
+}
+
 /// Finds leaders over Bonjour and holds the `/ws/phone` WebSocket.
 @MainActor
 @Observable
@@ -34,6 +41,18 @@ final class LeaderConnection {
     @ObservationIgnored private var reconnectWork: Task<Void, Never>?
 
     var isConnected: Bool { status == .connected }
+
+    /// The connected speakers. Until the leader has answered, the smallest set there can be: two Macs.
+    var speakers: [RoomSpeaker] {
+        state?.speakers.filter(\.connected).map {
+            RoomSpeaker(id: $0.id, name: $0.removable ? $0.device ?? $0.name : $0.name, kind: $0.kind)
+        } ?? [SpeakerID.a, .b].map { RoomSpeaker(id: $0, name: "Mac \($0.rawValue)", kind: .mac) }
+    }
+
+    /// What the leader has a speaker play; nil while not connected to it.
+    func render(of speaker: SpeakerID) -> SpeakerRender? {
+        isConnected ? state?.speakers.first { $0.id == speaker }?.target : nil
+    }
 
     /// Called each time the WebSocket opens, so the phone can resend its room to the leader.
     @ObservationIgnored var onConnected: (@MainActor () -> Void)?

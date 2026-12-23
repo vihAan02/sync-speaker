@@ -1,0 +1,4 @@
+module CDSP {
+    header "cdsp.h"
+    export *
+}

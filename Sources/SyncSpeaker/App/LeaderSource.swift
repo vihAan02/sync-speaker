@@ -1,108 +1,144 @@
 import Foundation
 
-/// Leader audio pipeline: source blocks → timestamps → 10 ms chunks → local timeline + followers.
+/// Leader audio pipeline: source blocks → timestamps → 10 ms chunks → local outputs + every other device.
 final class LeaderSource: @unchecked Sendable {
     enum Kind: String {
         /// Everything the Mac plays (AirPlay Receiver, Music.app), muted at the hardware.
         case systemTap = "tap"
         /// Alternating left/right clicks, for sync tests without a music source.
         case testTone = "tone"
+        /// A click on each 7.1 channel in turn.
+        case surroundTone = "tone71"
     }
 
     private let kind: Kind
-    private let engine: PlayoutEngine
-    private let link: LinkServer
-    private let settings: SettingsStore
-    private let tap = SystemAudioTap()
+    private let outputs: OutputBank
+    private var tap: SystemAudioTap?
     private var thread: Thread?
+
+    /// Guards everything below.
     private let lock = NSLock()
     private var capture = UIState.Capture()
+    private var latency: Double
+    private var destinations: [(mask: UInt8, host: any SpeakerHost)] = []
 
-    init(kind: Kind, engine: PlayoutEngine, link: LinkServer, settings: SettingsStore) {
+    init(kind: Kind, outputs: OutputBank, latencyMs: Double) {
         self.kind = kind
-        self.engine = engine
-        self.link = link
-        self.settings = settings
+        self.outputs = outputs
+        latency = latencyMs
     }
 
     var state: UIState.Capture {
-        var state = lock.withLock { capture }
-        state.dropped = tap.droppedBlocks
-        return state
+        lock.withLock { capture }
+    }
+
+    /// Time from capture until the sound leaves the speakers.
+    var latencyMs: Double {
+        get { lock.withLock { latency } }
+        set { lock.withLock { latency = newValue } }
+    }
+
+    /// The devices to send audio to, and which channels each one needs.
+    var routes: [(mask: UInt8, host: any SpeakerHost)] {
+        get { lock.withLock { destinations } }
+        set { lock.withLock { destinations = newValue } }
     }
 
     func start() throws {
+        var tap: SystemAudioTap?
         if kind == .systemTap {
+            tap = SystemAudioTap()
             do {
-                try tap.start()
+                try tap!.start()
             } catch {
-                lock.withLock { capture.error = "\(error)" }
+                lock.withLock { capture = UIState.Capture(error: "\(error)") }
                 throw error
             }
         }
-        let rate = kind == .systemTap ? tap.sampleRate : 48_000
-        lock.withLock { capture = UIState.Capture(active: true, sampleRate: rate) }
-        let thread = Thread { [weak self] in self?.run(sampleRate: rate) }
+        let rate = tap?.sampleRate ?? 48_000
+        let channels = tap?.channels ?? (kind == .surroundTone ? 8 : 2)
+        lock.withLock { capture = UIState.Capture(active: true, sampleRate: rate, channels: channels) }
+        let thread = Thread { [weak self, tap] in self?.run(tap: tap, sampleRate: rate, channels: channels) }
         thread.qualityOfService = .userInteractive
         thread.name = "syncspeaker.leader.source"
         thread.start()
+        self.tap = tap
         self.thread = thread
     }
 
     func stop() {
         thread?.cancel()
         thread = nil
-        tap.stop()
+        tap?.stop()
+        tap = nil
         lock.withLock { capture.active = false }
     }
 
-    private func run(sampleRate: Double) {
-        let buffer = UnsafeMutablePointer<Float>.allocate(capacity: SystemAudioTap.maxBlockFrames * 2)
+    /// Starts over when the output it captured from is gone or changed between stereo and surround.
+    func restartIfNeeded() {
+        guard tap?.isStale == true else { return }
+        stop()
+        try? start()
+    }
+
+    private func run(tap: SystemAudioTap?, sampleRate: Double, channels: Int) {
+        let buffer = UnsafeMutablePointer<Float>.allocate(capacity: SystemAudioTap.maxBlockFrames * channels)
         defer { buffer.deallocate() }
         var timestamper = StreamTimestamper(sampleRate: sampleRate)
-        var chunker = StreamChunker()
-        var tone = ToneGenerator(sampleRate: sampleRate)
+        var chunker = StreamChunker(channels: channels)
+        var tone = ToneGenerator(sampleRate: sampleRate, channels: channels)
         let epoch = UInt32.random(in: 1...UInt32.max)
         var peak: Float = 0
         var peakFrames = 0
 
         while !Thread.current.isCancelled {
-            guard let block = kind == .systemTap ? tap.pop(into: buffer) : tone.next(into: buffer) else {
+            guard let block = tap == nil ? tone.next(into: buffer) : tap!.pop(into: buffer) else {
                 usleep(2_000)
                 continue
             }
-            let stereo = UnsafeBufferPointer(start: buffer, count: block.frames * 2)
+            let samples = UnsafeBufferPointer(start: buffer, count: block.frames * channels)
 
-            for sample in stereo { peak = max(peak, abs(sample)) }
+            for sample in samples { peak = max(peak, abs(sample)) }
             peakFrames += block.frames
             if peakFrames >= Int(sampleRate / 5) {
                 // Peak meter with ~15 dB/s release so short transients stay readable.
-                lock.withLock { capture.levelDb = max(decibels(peak), capture.levelDb - 3) }
+                lock.withLock {
+                    capture.levelDb = max(decibels(peak), capture.levelDb - 3)
+                    capture.dropped = tap?.droppedBlocks ?? 0
+                }
                 peak = 0
                 peakFrames = 0
             }
 
             let index = timestamper.place(hostNs: block.hostNs, frames: block.frames)
-            let latencyNs = Int64(settings.playoutLatencyMs * 1e6)
-            chunker.append(frameIndex: index, stereo: stereo) { start, samples in
-                let header = AudioChunkHeader(sampleRate: UInt32(sampleRate), epoch: epoch, frameIndex: start,
+            let latencyNs = Int64(latencyMs * 1e6)
+            let routes = routes
+            chunker.append(frameIndex: index, samples: samples) { start, samples in
+                let header = AudioChunkHeader(sampleRate: UInt32(sampleRate), channels: channels, epoch: epoch, frameIndex: start,
                                               ptsNs: timestamper.presentationNs(for: start) + latencyNs,
                                               nsPerFrame: timestamper.nsPerFrame)
-                engine.ingest(header: header, samples: samples)
-                link.broadcastAudio(header.encode(samples))
+                outputs.ingest(header, samples)
+                var encoded: [UInt8: Data] = [:]
+                for route in routes {
+                    let chunk = encoded[route.mask] ?? header.encode(samples, mask: route.mask)
+                    encoded[route.mask] = chunk
+                    route.host.sendAudio(chunk)
+                }
             }
         }
     }
 }
 
-/// Paced synthetic source: a 20 ms 1 kHz tone burst every 500 ms, alternating left and right.
+/// Paced synthetic source: a 20 ms 1 kHz tone burst every 500 ms, on each channel in turn.
 private struct ToneGenerator {
     let sampleRate: Double
+    let channels: Int
     private var framesProduced: Int64 = 0
     private var startNs: Int64?
 
-    init(sampleRate: Double) {
+    init(sampleRate: Double, channels: Int) {
         self.sampleRate = sampleRate
+        self.channels = channels
     }
 
     mutating func next(into buffer: UnsafeMutablePointer<Float>) -> (frames: Int, hostNs: Int64)? {
@@ -119,9 +155,8 @@ private struct ToneGenerator {
             let phase = n % half
             let env = phase < burst ? Float(sin(Double.pi * Double(phase) / Double(burst))) : 0
             let s = env * 0.5 * Float(sin(2 * Double.pi * 1_000 * Double(n) / sampleRate))
-            let left = (n / half) % 2 == 0
-            buffer[f * 2] = left ? s : 0
-            buffer[f * 2 + 1] = left ? 0 : s
+            let active = Int(n / half) % channels
+            for c in 0..<channels { buffer[f * channels + c] = c == active ? s : 0 }
         }
         let hostNs = start + Int64(Double(framesProduced) / sampleRate * 1e9)
         framesProduced += Int64(frames)
