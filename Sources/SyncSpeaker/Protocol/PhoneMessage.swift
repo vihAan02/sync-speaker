@@ -9,6 +9,8 @@ enum PhoneMessage: Codable, Equatable {
     case resetRoom
     /// Lets the listener A/B the effect while walking around.
     case spatialMode(SpatialMode)
+    /// Makes every Mac show the target the phone's camera recognizes it by.
+    case mapMode(Bool)
 }
 
 struct SpeakerAnchor: Codable, Equatable {

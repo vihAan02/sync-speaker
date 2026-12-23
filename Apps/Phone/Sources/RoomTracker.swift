@@ -4,7 +4,7 @@ import Observation
 import simd
 
 /// ARKit world tracking in three steps: scan the room into a map, place the speakers by tapping them in the camera
-/// view, then stream the listener's position and facing direction to the leader while they walk around.
+/// view (in map mode the camera finds the Macs by itself), then stream the listener's position and facing direction to the leader while they walk around.
 @MainActor
 @Observable
 final class RoomTracker: NSObject {
@@ -37,6 +37,8 @@ final class RoomTracker: NSObject {
     /// Horizontal facing vector (x, z), unit length.
     private(set) var forward = SIMD2<Float>(0, -1)
     private(set) var anchors: [SpeakerID: SIMD3<Float>] = [:]
+    /// How many speakers the camera has found by their map mode target.
+    private(set) var found = 0
     private(set) var locked = false
     private(set) var interrupted = false
     private(set) var hasSavedRoom = FileManager.default.fileExists(atPath: RoomTracker.roomURL.path)
@@ -46,6 +48,14 @@ final class RoomTracker: NSObject {
 
     /// Messages for the leader: poses at ~30 Hz, speaker anchors, resets and lock changes.
     @ObservationIgnored var onMessage: (@MainActor (PhoneMessage) -> Void)?
+    /// Whether the Macs are showing their targets.
+    @ObservationIgnored var mapMode = false
+    @ObservationIgnored private var fixes: [SpeakerID: MarkerFix] = [:]
+    /// The camera leaves these alone.
+    @ObservationIgnored private var placedByHand: Set<SpeakerID> = []
+    @ObservationIgnored private let markerQueue = DispatchQueue(label: "syncspeaker.markers", qos: .userInitiated)
+    @ObservationIgnored private var isReadingMarkers = false
+    @ObservationIgnored private var lastRead: TimeInterval = 0
     @ObservationIgnored private var lastSent: TimeInterval = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var speakerAnchors: [SpeakerID: ARAnchor] = [:]
@@ -121,18 +131,24 @@ final class RoomTracker: NSObject {
     func startListening() {
         guard canListen else { return }
         phase = .listening
+        if mapMode { setMapMode(false) }
         onMessage?(.spatialMode(.sweetSpot))
         saveRoom()
     }
 
     // MARK: Speakers
 
-    /// Drops a speaker marker at a point in the room, e.g. where the user tapped it on screen.
+    /// Drops a speaker marker where the user pointed it out.
     func placeSpeaker(_ speaker: SpeakerID, at point: SIMD3<Float>) {
+        placedByHand.insert(speaker)
         // Turn the marker's screen toward the phone, the way a real speaker faces the person placing it.
         var toPhone = (position - point).ground
         if simd_length(toPhone) < 0.05 { toPhone = -forward }
-        var transform = simd_float4x4(simd_quatf(angle: atan2(toPhone.x, toPhone.y), axis: [0, 1, 0]))
+        place(speaker, at: point, facing: toPhone)
+    }
+
+    private func place(_ speaker: SpeakerID, at point: SIMD3<Float>, facing: SIMD2<Float>) {
+        var transform = simd_float4x4(simd_quatf(angle: atan2(facing.x, facing.y), axis: [0, 1, 0]))
         transform.columns.3 = SIMD4(point, 1)
 
         awaitingRestoredSpeakers = false
@@ -143,6 +159,45 @@ final class RoomTracker: NSObject {
         session.add(anchor: anchor)
         sendAnchor(speaker, force: true)
         if phase == .listening { saveRoom() }
+    }
+
+    /// Has the Macs show their targets, and looks for all of them again.
+    func setMapMode(_ on: Bool) {
+        mapMode = on
+        (fixes, placedByHand) = ([:], [])
+        onMessage?(.mapMode(on))
+    }
+
+    /// Looks for map mode targets in a camera picture, away from the main thread and at most ten times a second.
+    private func readMarkers(in picture: CVPixelBuffer, intrinsics: simd_float3x3, camera: simd_float4x4, timestamp: TimeInterval) {
+        guard mapMode, phase == .scanning || phase == .placing, tracking == .normal, !isReadingMarkers,
+              timestamp - lastRead >= 0.1 else { return }
+        isReadingMarkers = true
+        lastRead = timestamp
+        nonisolated(unsafe) let picture = picture
+        markerQueue.async {
+            let sightings = MarkerSighting.find(in: picture, intrinsics: simd_double3x3(intrinsics))
+            DispatchQueue.main.async {
+                self.isReadingMarkers = false
+                self.place(sightings, camera: simd_double4x4(camera))
+            }
+        }
+    }
+
+    /// Places the Macs the camera sees, and moves them as more pictures make their position more certain.
+    func place(_ sightings: [MarkerSighting], camera: simd_double4x4) {
+        guard mapMode, phase == .scanning || phase == .placing else { return }
+        for sighting in sightings {
+            let speaker = sighting.marker.speaker
+            guard !placedByHand.contains(speaker) else { continue }
+            let isNew = fixes[speaker] == nil
+            fixes[speaker, default: MarkerFix()].add(sighting, camera: camera)
+            guard let fix = fixes[speaker] else { continue }
+            if isNew { found += 1 }
+            let point = SIMD3<Float>(fix.base(of: sighting.marker))
+            if !isNew, let current = anchors[speaker], simd_distance(current, point) < 0.015 { continue }
+            place(speaker, at: point, facing: SIMD3<Float>(fix.facing).ground)
+        }
     }
 
     func setLocked(_ value: Bool) {
@@ -160,6 +215,8 @@ final class RoomTracker: NSObject {
             sentAnchors[speaker] = p
         }
         messages.append(.lock(locked))
+        // The leader ends map mode when it loses the phone.
+        if mapMode { messages.append(.mapMode(true)) }
         return messages
     }
 
@@ -181,6 +238,8 @@ final class RoomTracker: NSObject {
         anchors = [:]
         speakerAnchors = [:]
         sentAnchors = [:]
+        fixes = [:]
+        placedByHand = []
         surfaceAreas = [:]
         surfaceArea = 0
         awaitingRestoredSpeakers = false
@@ -321,7 +380,11 @@ extension RoomTracker: ARSessionDelegate {
         case .limited(.relocalizing): .limited("relocalizing")
         case .limited: .limited("limited")
         }
-        MainActor.assumeIsolated { update(transform: transform, tracking: tracking, mapping: mapping, timestamp: timestamp) }
+        let (picture, intrinsics) = (frame.capturedImage, frame.camera.intrinsics)
+        MainActor.assumeIsolated {
+            update(transform: transform, tracking: tracking, mapping: mapping, timestamp: timestamp)
+            readMarkers(in: picture, intrinsics: intrinsics, camera: transform, timestamp: timestamp)
+        }
     }
 
     nonisolated func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
@@ -357,6 +420,16 @@ extension SIMD3<Float> {
     /// The horizontal (x, z) part.
     var ground: SIMD2<Float> { SIMD2(x, z) }
     var doubles: [Double] { [Double(x), Double(y), Double(z)] }
+}
+
+extension simd_double3x3 {
+    init(_ m: simd_float3x3) { self.init(SIMD3<Double>(m.columns.0), SIMD3<Double>(m.columns.1), SIMD3<Double>(m.columns.2)) }
+}
+
+extension simd_double4x4 {
+    init(_ m: simd_float4x4) {
+        self.init(SIMD4<Double>(m.columns.0), SIMD4<Double>(m.columns.1), SIMD4<Double>(m.columns.2), SIMD4<Double>(m.columns.3))
+    }
 }
 
 extension simd_float4x4 {

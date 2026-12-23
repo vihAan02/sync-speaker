@@ -166,7 +166,7 @@ Every other Mac is measured against Mac A this way. A TV or soundbar has no micr
 
 <img src="assets/spatial.svg" width="100%" alt="Spatial rendering. As the listener walks 3 m from left to right in front of two Macs 2 m apart, the nearer Mac is delayed by up to 3.5 ms and lowered by up to 4.3 dB while the farther one stays at 0 ms and 0 dB. In the center both are equal." />
 
-The iPhone scans the room once, you tap each speaker to place it, and then it reports your position as you move. The planner delays and lowers the nearer speakers so all arrive together at matching levels, and gives each one the channel for its direction from you. With two speakers it falls back to mono when they line up from where you stand ([`RenderPlanner.swift`](Sources/SyncSpeaker/Spatial/RenderPlanner.swift)).
+The iPhone scans the room once and learns where each speaker is, from a tracking code on the Macs' screens ([`MapMarker.swift`](Sources/SyncSpeaker/Spatial/MapMarker.swift)) or from your tap. Then it reports your position as you move. The planner delays and lowers the nearer speakers so all arrive together at matching levels, and gives each one the channel for its direction from you. With two speakers it falls back to mono when they line up from where you stand ([`RenderPlanner.swift`](Sources/SyncSpeaker/Spatial/RenderPlanner.swift)).
 
 ## Install
 
@@ -233,7 +233,9 @@ cd Apps/Phone && xcodegen && open SyncSpeakerPhone.xcodeproj
 Run `xcodegen` again after updating SyncSpeaker, because the project file changes. Set your signing team and run it on the phone. Allow Camera and Local Network, and it connects to the leader by itself. The **Room** tab works in three steps:
 
 1. **Scan.** Sweep the phone slowly over the room, including your speakers. LiDAR iPhones draw a mesh colored by surface type (floor, wall, table, seat); other iPhones show detected planes. *Done* unlocks once ARKit has a usable map.
-2. **Place.** Tap speaker A where you see it in the camera view, then the next. A marker drops on each spot. You can start listening once two are placed. To move one, tap its marker, then tap the right spot. For the most accurate position, hold the phone against the speaker and choose *Use phone position* from the ⋯ menu.
+
+   Turn on **Map mode** here and every Mac fills its screen with a tracking code, like the markers on a film set. Walk past each Mac within about 2 m and the phone places it by itself. More viewpoints make the spot more exact, and a Mac you move is followed. The codes disappear when you start listening; a click or Esc closes one early.
+2. **Place.** Tap whatever map mode didn't place, such as a TV, a soundbar or another phone, where you see it in the camera view. A marker drops on each spot. You can start listening once two are placed. To move one, tap its marker, then tap the right spot. For the most accurate position, hold the phone against the speaker and choose *Use phone position* from the ⋯ menu.
 3. **Listen.** Walk around. Each speaker shows your distance to it plus its delay, gain and channel. Turn *Follow me* off and on to hear the difference, or use *Lock spot* to put the phone down.
 
 The map and speaker spots are saved on the phone, so next time you can choose *Restore saved room* instead of scanning. The **Speaker** tab makes the phone a speaker, and the **Remote** tab is the web remote.
@@ -264,7 +266,8 @@ Every Mac remembers its role, and Mac A remembers each speaker's settings and ca
 | Crackles or dropouts | In the remote's **Speakers** tab, raise *Playout latency* to 500 ms. 5 GHz Wi-Fi also helps. |
 | Doubled or echoey sound | AirPlay to Mac A only, then calibrate twice. For a phone or browser, adjust its **Timing**. |
 | Calibration says the chirps are too quiet | Turn the speakers up, keep them within 5 m of each other with nothing in between, and try again somewhere quieter. |
-| Speaker markers no longer sit on the speakers | ARKit drifts over long sessions. In the iPhone app, use *Move speakers* or *New scan*. |
+| Speaker markers no longer sit on the speakers | ARKit drifts over long sessions. In the iPhone app, use *Move speakers* (with *Map mode* on, the Macs place themselves again) or *New scan*. |
+| Map mode doesn't find a Mac | Get within 2 m and look at its screen from the front, not from the side. Turn the screen brightness up and avoid reflections. If the Mac shows no code, install the same SyncSpeaker version on it. You can always tap it instead. |
 
 </details>
 
@@ -313,7 +316,7 @@ To work on the web remote, run `npm install && npm run dev` in `web/`. The Vite 
 │   │   ├── Audio/        system tap, mic, playout engine, calibration
 │   │   ├── Network/      clock sync, TCP link, Bonjour, web server
 │   │   ├── Protocol/     messages shared with the iPhone app
-│   │   └── Spatial/      role, delay and gain per speaker
+│   │   └── Spatial/      role, delay and gain per speaker, map mode codes
 │   └── CDSP/             real-time playout kernel (C)
 ├── Apps/
 │   ├── AppIcon.icon/     app icon for both apps (open in Icon Composer)

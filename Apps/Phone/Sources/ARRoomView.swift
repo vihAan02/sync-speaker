@@ -59,6 +59,8 @@ struct ARRoomView: UIViewRepresentable {
         // Render queue only.
         private var applied: RoomOverlay?
         private var markers: [UUID: SpeakerMarker] = [:]
+        /// Moving a speaker replaces its anchor, which shouldn't look like a new speaker.
+        private var seen: Set<SpeakerID> = []
         private var lastLabelTime: TimeInterval = 0
 
         func setOverlay(_ overlay: RoomOverlay) {
@@ -101,7 +103,7 @@ struct ARRoomView: UIViewRepresentable {
                 let marker = SpeakerMarker(speaker: speaker)
                 node.addChildNode(marker.node)
                 markers[anchor.identifier] = marker
-                marker.appear()
+                if seen.insert(speaker).inserted { marker.appear() }
             } else if let mesh = anchor as? ARMeshAnchor {
                 node.addChildNode(RoomScene.surfaceNode(geometry: RoomScene.geometry(for: mesh.geometry)))
             } else if let plane = anchor as? ARPlaneAnchor, !RoomTracker.supportsMesh,

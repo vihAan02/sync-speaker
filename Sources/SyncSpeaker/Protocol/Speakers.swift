@@ -91,6 +91,8 @@ struct OutputPlan: Codable, Equatable {
     var volume: Double
     /// Real-world output latency beyond what the device reports, from calibration or set by hand.
     var trimSeconds: Double
+    /// Set while the Mac should show its target for the iPhone's camera.
+    var mapMode: Bool?
 
     static let main = "main"
 }

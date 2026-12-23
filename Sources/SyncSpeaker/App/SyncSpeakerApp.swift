@@ -87,6 +87,7 @@ private struct MenuContent: View {
             HStack {
                 if runner.role == .leader {
                     Button("Calibrate Sync") { runner.calibrate() }
+                    Button("Map Mode") { runner.toggleMapMode() }
                 }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
