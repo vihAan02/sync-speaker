@@ -1,5 +1,5 @@
+import ARKit
 import SwiftUI
-import SyncProtocol
 
 /// Room tab: scan the room, tap each MacBook in the camera view to place it, then walk around and listen.
 struct RoomScreen: View {
@@ -26,9 +26,7 @@ struct RoomScreen: View {
                 if let banner {
                     Label(banner, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.orange.opacity(0.9), in: Capsule())
+                        .pill(.orange.opacity(0.9))
                         .foregroundStyle(.black)
                         .transition(.opacity)
                 }
@@ -37,9 +35,7 @@ struct RoomScreen: View {
                          ? "Tap MacBook \(selected.rawValue) on screen"
                          : "Tap to move MacBook \(selected.rawValue)")
                         .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .pill(.ultraThinMaterial)
                 }
                 Spacer()
                 card
@@ -59,47 +55,36 @@ struct RoomScreen: View {
     }
 
     private var overlay: RoomOverlay {
-        var speakers: [SpeakerID: RoomOverlay.Speaker] = [:]
+        var speakers: [SpeakerID: SpeakerRender] = [:]
         if connection.isConnected {
-            for node in connection.state?.nodes ?? [] {
-                speakers[node.speaker] = .init(channel: node.target.channel, delayMs: node.target.delaySeconds * 1000,
-                                               gain: node.target.gain)
-            }
+            for node in connection.state?.nodes ?? [] { speakers[node.speaker] = node.target }
         }
         return RoomOverlay(phase: tracker.phase, selected: tracker.phase == .placing ? selected : nil,
                            showMap: showMap, following: connection.state?.spatialMode != .off, speakers: speakers)
     }
 
     private var banner: String? {
-        if let notice { return notice }
-        if tracker.interrupted { return "Tracking paused. Point at the room to recover." }
-        return nil
+        notice ?? (tracker.interrupted ? "Tracking paused. Point at the room to recover." : nil)
     }
 
     @ViewBuilder private var card: some View {
         if let failure = tracker.failure {
-            MessageCard(title: "AR stopped", message: failure, systemImage: "exclamationmark.triangle")
+            Card(title: "AR stopped", systemImage: "exclamationmark.triangle", message: failure) {}
         } else if !RoomTracker.isSupported {
-            MessageCard(title: "Room mapping needs an iPhone",
-                        message: "ARKit isn't available here. Run SyncSpeaker on an iPhone to scan your room and place the MacBooks. "
-                            + "The Remote tab still works.",
-                        systemImage: "arkit") {
+            Card(title: "Room mapping needs an iPhone", systemImage: "arkit",
+                 message: "ARKit isn't available here. Run SyncSpeaker on an iPhone to scan your room and place the MacBooks. "
+                     + "The Remote tab still works.") {
                 Button(connection.isConnected ? "Connected" : "Connect to leader") { showConnect = true }
                     .buttonStyle(.bordered)
                     .disabled(connection.isConnected)
             }
         } else {
             switch tracker.phase {
-            case .choose:
-                ChooseCard(tracker: tracker)
-            case .relocalizing:
-                RelocalizingCard(tracker: tracker)
-            case .scanning:
-                ScanCard(tracker: tracker)
-            case .placing:
-                PlaceCard(tracker: tracker, selected: $selected)
-            case .listening:
-                ListenCard(connection: connection, tracker: tracker, showMap: $showMap) { showConnect = true }
+            case .choose: ChooseCard(tracker: tracker)
+            case .relocalizing: RelocalizingCard(tracker: tracker)
+            case .scanning: ScanCard(tracker: tracker)
+            case .placing: PlaceCard(tracker: tracker, selected: $selected)
+            case .listening: ListenCard(connection: connection, tracker: tracker, showMap: $showMap) { showConnect = true }
             }
         }
     }
@@ -146,16 +131,15 @@ private struct StatusBar: View {
             Text(trackingText).foregroundStyle(.secondary)
         }
         .font(.footnote.weight(.medium))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
+        .pill(.ultraThinMaterial)
     }
 
     private var connectionText: String {
-        switch connection.status {
+        let name = connection.current?.name ?? "leader"
+        return switch connection.status {
         case .disconnected: "Not connected"
-        case .connecting(let name): "Connecting to \(name)…"
-        case .connected(let name): name
+        case .connecting: "Connecting to \(name)…"
+        case .connected: name
         }
     }
 
@@ -189,9 +173,7 @@ private struct StepIndicator: View {
             }
         }
         .font(.caption.weight(.semibold))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: Capsule())
+        .pill(.ultraThinMaterial, horizontal: 12, vertical: 6)
     }
 }
 
@@ -201,29 +183,19 @@ private struct ChooseCard: View {
     let tracker: RoomTracker
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Restore your room?").font(.headline)
-            Text("You've mapped a room before. Restore it to skip scanning and keep your MacBook spots, as long as they haven't moved.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button {
-                tracker.resumeSavedRoom()
-            } label: {
-                Label("Restore saved room", systemImage: "arrow.counterclockwise")
-                    .frame(maxWidth: .infinity)
+        Card(title: "Restore your room?",
+             message: "You've mapped a room before. Restore it to skip scanning and keep your MacBook spots, as long as they haven't moved.") {
+            Button(action: tracker.resumeSavedRoom) {
+                Label("Restore saved room", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            Button {
-                tracker.scanNewRoom()
-            } label: {
-                Label("Scan a new room", systemImage: "viewfinder")
-                    .frame(maxWidth: .infinity)
+            Button(action: tracker.scanNewRoom) {
+                Label("Scan a new room", systemImage: "viewfinder").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
         }
-        .cardStyle()
     }
 }
 
@@ -231,18 +203,10 @@ private struct RelocalizingCard: View {
     let tracker: RoomTracker
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Looking for your room…").font(.headline)
-            }
-            Text("Point the phone at the MacBooks and the area around them, from about where you scanned last time.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button("Scan a new room instead") { tracker.scanNewRoom() }
-                .buttonStyle(.bordered)
+        Card(title: "Looking for your room…", busy: true,
+             message: "Point the phone at the MacBooks and the area around them, from about where you scanned last time.") {
+            Button("Scan a new room instead", action: tracker.scanNewRoom).buttonStyle(.bordered)
         }
-        .cardStyle()
     }
 }
 
@@ -250,22 +214,13 @@ private struct ScanCard: View {
     let tracker: RoomTracker
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Scan your room").font(.headline)
-            Text(RoomTracker.supportsMesh
-                 ? "Sweep the phone slowly over the floor, walls and desks, including both MacBooks. Colored mesh shows what's mapped."
-                 : "Walk slowly around the room and point at the floor, walls and the desks your MacBooks sit on. Surfaces light up as they're found.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
+        Card(title: "Scan your room", message: RoomTracker.supportsMesh
+             ? "Sweep the phone slowly over the floor, walls and desks, including both MacBooks. Colored mesh shows what's mapped."
+             : "Walk slowly around the room and point at the floor, walls and the desks your MacBooks sit on. Surfaces light up as they're found.") {
             MappingMeter(mapping: tracker.mapping, area: tracker.surfaceArea)
             if RoomTracker.supportsMesh { ClassLegend() }
-
-            Button {
-                tracker.finishScanning()
-            } label: {
-                Text(tracker.isReadyToPlace ? "Done, place MacBooks" : "Keep scanning…")
-                    .frame(maxWidth: .infinity)
+            Button(action: tracker.placeSpeakers) {
+                Text(tracker.isReadyToPlace ? "Done, place MacBooks" : "Keep scanning…").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -274,12 +229,11 @@ private struct ScanCard: View {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .cardStyle()
     }
 }
 
 private struct MappingMeter: View {
-    let mapping: RoomTracker.Mapping
+    let mapping: ARFrame.WorldMappingStatus
     let area: Float
 
     var body: some View {
@@ -304,10 +258,10 @@ private struct MappingMeter: View {
 
     private var label: String {
         switch mapping {
-        case .notAvailable: "Starting"
         case .limited: "Mapping, keep moving"
         case .extending: "Good map, add more if you like"
         case .mapped: "This area is mapped"
+        default: "Starting"
         }
     }
 }
@@ -334,8 +288,7 @@ private struct PlaceCard: View {
     @Binding var selected: SpeakerID
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Place your MacBooks").font(.headline)
+        Card(title: "Place your MacBooks") {
             Picker("MacBook", selection: $selected) {
                 ForEach(SpeakerID.allCases, id: \.self) { speaker in
                     Text("MacBook \(speaker.rawValue)").tag(speaker)
@@ -356,28 +309,23 @@ private struct PlaceCard: View {
             HStack {
                 Menu {
                     Button("Use phone position for MacBook \(selected.rawValue)") {
-                        tracker.placeSpeakerAtPhone(selected)
+                        tracker.placeSpeaker(selected, at: tracker.position)
                     }
-                    Button("Scan more of the room") { tracker.scanMore() }
-                    Button("Start over", role: .destructive) { tracker.scanNewRoom() }
+                    Button("Scan more of the room", action: tracker.scanMore)
+                    Button("Start over", role: .destructive, action: tracker.scanNewRoom)
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.title3)
                 }
                 Spacer()
-                Button {
-                    tracker.startListening()
-                } label: {
-                    Label("Start listening", systemImage: "ear")
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(tracker.anchors.count < SpeakerID.allCases.count)
+                Button("Start listening", systemImage: "ear", action: tracker.startListening)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(!tracker.allPlaced)
             }
             Text("Tip: for the most accurate spot, hold the phone against a MacBook and choose “Use phone position” from the ⋯ menu.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .cardStyle()
     }
 }
 
@@ -399,9 +347,7 @@ private struct PlacementRow: View {
             if selected {
                 Text("Selected")
                     .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.green.opacity(0.25), in: Capsule())
+                    .pill(.green.opacity(0.25), horizontal: 8, vertical: 3)
             }
         }
     }
@@ -420,8 +366,7 @@ private struct ListenCard: View {
     @State private var pendingFollow: Bool?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Walk around and listen").font(.headline)
+        Card(title: "Walk around and listen") {
             if !connection.isConnected {
                 HStack {
                     Label("Connect to your leader Mac to hear it", systemImage: "wifi.exclamationmark")
@@ -451,17 +396,16 @@ private struct ListenCard: View {
             }
 
             HStack {
-                Button("Move MacBooks") { tracker.editSpeakers() }
+                Button("Move MacBooks", action: tracker.placeSpeakers)
                     .buttonStyle(.bordered)
                 Spacer()
-                Button("New scan", role: .destructive) { tracker.scanNewRoom() }
+                Button("New scan", role: .destructive, action: tracker.scanNewRoom)
                     .buttonStyle(.bordered)
             }
             Text(tracker.roomNotice ?? "Turn Follow me off and on to hear the difference. Lock your spot to put the phone down.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .cardStyle()
         .onChange(of: connection.state?.spatialMode) { pendingFollow = nil }
     }
 }
@@ -480,9 +424,7 @@ private struct SpeakerTile: View {
                 if let node {
                     Text(node.target.channel == .mono ? "Mono" : node.target.channel.rawValue)
                         .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Self.color(node.target.channel), in: Capsule())
+                        .pill(node.target.channel.color, horizontal: 6, vertical: 2)
                         .foregroundStyle(.black)
                 }
             }
@@ -497,9 +439,11 @@ private struct SpeakerTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
     }
+}
 
-    static func color(_ channel: SpeakerRender.Channel) -> Color {
-        switch channel {
+private extension SpeakerRender.Channel {
+    var color: Color {
+        switch self {
         case .left: Color(uiColor: SpeakerMarker.leftColor)
         case .right: Color(uiColor: SpeakerMarker.rightColor)
         case .mono: Color(white: 0.85)
@@ -528,26 +472,36 @@ private struct ChipToggle: View {
     }
 }
 
-private struct MessageCard<Actions: View>: View {
-    let title: String
-    let message: String
-    let systemImage: String
-    @ViewBuilder var actions: Actions
-
-    init(title: String, message: String, systemImage: String, @ViewBuilder actions: () -> Actions = { EmptyView() }) {
-        self.title = title
-        self.message = message
-        self.systemImage = systemImage
-        self.actions = actions()
-    }
+/// The panel at the bottom of the screen: a title, an optional message, then whatever the step needs.
+private struct Card<Content: View>: View {
+    var title: String
+    var systemImage: String?
+    var busy = false
+    var message: String?
+    @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: systemImage).font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
-            actions
+        VStack(alignment: .leading, spacing: systemImage == nil ? 12 : 10) {
+            if let systemImage {
+                Label(title, systemImage: systemImage).font(.headline)
+            } else {
+                HStack(spacing: 10) {
+                    if busy { ProgressView() }
+                    Text(title).font(.headline)
+                }
+            }
+            if let message { Text(message).font(.subheadline).foregroundStyle(.secondary) }
+            content
         }
-        .cardStyle()
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+private extension View {
+    func pill(_ background: some ShapeStyle, horizontal: CGFloat = 14, vertical: CGFloat = 8) -> some View {
+        padding(.horizontal, horizontal).padding(.vertical, vertical).background(background, in: Capsule())
     }
 }
 
@@ -566,11 +520,7 @@ struct ConnectSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(connection.leaders) { leader in
-                        Button {
-                            connection.connect(to: leader)
-                        } label: {
-                            Label(leader.name, systemImage: "laptopcomputer")
-                        }
+                        Button(leader.name, systemImage: "laptopcomputer") { connection.connect(to: leader) }
                     }
                 } header: {
                     Text("Leader Macs")
@@ -605,9 +555,8 @@ struct RoomMiniMap: View {
 
     var body: some View {
         Canvas { context, size in
-            var points = tracker.anchors.values.map { SIMD2($0.x, $0.z) }
-            let me = SIMD2(tracker.position.x, tracker.position.z)
-            points.append(me)
+            let me = tracker.position.ground
+            let points = tracker.anchors.values.map(\.ground) + [me]
             let minX = points.map(\.x).min()! - 0.6, maxX = points.map(\.x).max()! + 0.6
             let minZ = points.map(\.y).min()! - 0.6, maxZ = points.map(\.y).max()! + 0.6
             let scale = min(Float(size.width) / (maxX - minX), Float(size.height) / (maxZ - minZ))
@@ -617,14 +566,14 @@ struct RoomMiniMap: View {
             }
             let m = screen(me)
             for (speaker, anchor) in tracker.anchors {
-                let s = screen(SIMD2(anchor.x, anchor.z))
+                let s = screen(anchor.ground)
                 let channel = state?.nodes.first { $0.speaker == speaker }?.target.channel
                 var ray = Path()
                 ray.move(to: s)
                 ray.addLine(to: m)
                 context.stroke(ray, with: .color(.secondary.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 context.fill(Path(roundedRect: CGRect(x: s.x - 14, y: s.y - 10, width: 28, height: 20), cornerRadius: 5),
-                             with: .color(channel.map(SpeakerTile.color) ?? .primary))
+                             with: .color(channel?.color ?? .primary))
                 context.draw(Text(speaker.rawValue).font(.caption.bold()).foregroundColor(channel == nil ? Color(uiColor: .systemBackground) : .black),
                              at: s)
             }
@@ -635,13 +584,5 @@ struct RoomMiniMap: View {
             context.fill(Path(ellipseIn: CGRect(x: m.x - 7, y: m.y - 7, width: 14, height: 14)), with: .color(.blue))
         }
         .background(Color(uiColor: .secondarySystemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
-    }
-}
-
-extension View {
-    func cardStyle() -> some View {
-        padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 }

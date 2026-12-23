@@ -1,5 +1,4 @@
 import SwiftUI
-import SyncProtocol
 import WebKit
 
 @main

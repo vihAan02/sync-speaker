@@ -1,7 +1,6 @@
 import Foundation
 import Network
 import Observation
-import SyncProtocol
 
 /// A leader Mac found on the LAN.
 struct DiscoveredLeader: Identifiable, Hashable {
@@ -15,14 +14,10 @@ struct DiscoveredLeader: Identifiable, Hashable {
 @MainActor
 @Observable
 final class LeaderConnection {
-    enum Status: Equatable {
-        case disconnected
-        case connecting(String)
-        case connected(String)
-    }
+    enum Status { case disconnected, connecting, connected }
 
     private(set) var leaders: [DiscoveredLeader] = []
-    private(set) var status: Status = .disconnected
+    private(set) var status = Status.disconnected
     private(set) var state: UIState?
     private(set) var current: DiscoveredLeader?
     /// Why the last attempt failed; shown while retrying, cleared once connected.
@@ -36,12 +31,9 @@ final class LeaderConnection {
         config.timeoutIntervalForRequest = 5
         return URLSession(configuration: config)
     }()
-    @ObservationIgnored private let encoder = JSONEncoder()
     @ObservationIgnored private var reconnectWork: Task<Void, Never>?
 
-    var isConnected: Bool {
-        if case .connected = status { true } else { false }
-    }
+    var isConnected: Bool { status == .connected }
 
     /// Called each time the WebSocket opens, so the phone can resend its room to the leader.
     @ObservationIgnored var onConnected: (@MainActor () -> Void)?
@@ -77,9 +69,11 @@ final class LeaderConnection {
     }
 
     private func open(_ leader: DiscoveredLeader) {
-        disconnect()
+        reconnectWork?.cancel()
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
         current = leader
-        status = .connecting(leader.name)
+        status = .connecting
         guard let url = URL(string: "ws://\(leader.host):\(leader.httpPort)/ws/phone") else { return }
         let task = session.webSocketTask(with: url)
         self.task = task
@@ -93,15 +87,8 @@ final class LeaderConnection {
         connect(to: DiscoveredLeader(name: host, host: host, httpPort: Int(SyncConstants.httpPort)))
     }
 
-    func disconnect() {
-        reconnectWork?.cancel()
-        task?.cancel(with: .goingAway, reason: nil)
-        task = nil
-        status = .disconnected
-    }
-
     func send(_ message: PhoneMessage) {
-        guard let task, let data = try? encoder.encode(message) else { return }
+        guard let task, let data = try? JSONEncoder().encode(message) else { return }
         task.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
 
@@ -112,13 +99,13 @@ final class LeaderConnection {
                 switch result {
                 case .success(let message):
                     if !self.isConnected {
-                        self.status = .connected(self.current?.name ?? "leader")
+                        self.status = .connected
                         self.lastError = nil
                         self.onConnected?()
                     }
                     if case .string(let text) = message,
-                       let envelope = try? JSONDecoder().decode(StateEnvelope.self, from: Data(text.utf8)) {
-                        self.state = envelope.state
+                       let message = try? JSONDecoder().decode([String: UIState].self, from: Data(text.utf8)) {
+                        self.state = message["state"]
                     }
                     self.receive(on: task)
                 case .failure(let error):
@@ -131,7 +118,7 @@ final class LeaderConnection {
 
     private func scheduleReconnect() {
         guard let leader = current else { return }
-        status = .connecting(leader.name)
+        status = .connecting
         reconnectWork?.cancel()
         reconnectWork = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
@@ -142,21 +129,12 @@ final class LeaderConnection {
 
     private static func describe(_ error: Error, host: String?) -> String {
         let host = host ?? "the Mac"
-        switch (error as? URLError)?.code {
-        case .cannotConnectToHost:
-            return "\(host) refused the connection. Is SyncSpeaker running as leader there?"
-        case .cannotFindHost, .dnsLookupFailed:
-            return "Can't find \(host) on this network."
-        case .timedOut:
-            return "\(host) didn't answer. Check that both devices are on the same network."
-        case .notConnectedToInternet:
-            return "This iPhone isn't on a network."
-        default:
-            return error.localizedDescription
+        return switch (error as? URLError)?.code {
+        case .cannotConnectToHost: "\(host) refused the connection. Is SyncSpeaker running as leader there?"
+        case .cannotFindHost, .dnsLookupFailed: "Can't find \(host) on this network."
+        case .timedOut: "\(host) didn't answer. Check that both devices are on the same network."
+        case .notConnectedToInternet: "This iPhone isn't on a network."
+        default: error.localizedDescription
         }
-    }
-
-    private struct StateEnvelope: Decodable {
-        var state: UIState
     }
 }

@@ -1,23 +1,16 @@
 import ARKit
 import SceneKit
 import SwiftUI
-import SyncProtocol
 
 /// What the AR layer draws over the camera, derived from the tracker's phase and the leader's render targets.
 struct RoomOverlay: Equatable {
-    struct Speaker: Equatable {
-        var channel: SpeakerRender.Channel
-        var delayMs: Double
-        var gain: Double
-    }
-
     var phase: RoomTracker.Phase
     /// The speaker a tap on the camera view will place.
     var selected: SpeakerID?
     var showMap = true
     var following = true
     /// Live render targets from the leader, when connected.
-    var speakers: [SpeakerID: Speaker] = [:]
+    var speakers: [SpeakerID: SpeakerRender] = [:]
 }
 
 /// Camera view with the reconstructed room, the MacBook markers and the sound paths to the listener.
@@ -93,8 +86,7 @@ struct ARRoomView: UIViewRepresentable {
             for target in [ARRaycastQuery.Target.existingPlaneGeometry, .estimatedPlane] {
                 if let query = view.raycastQuery(from: point, allowing: target, alignment: .any),
                    let result = view.session.raycast(query).first {
-                    let t = result.worldTransform.columns.3
-                    onTap?(.surface(SIMD3(t.x, t.y, t.z)))
+                    onTap?(.surface(result.worldTransform.position))
                     return
                 }
             }

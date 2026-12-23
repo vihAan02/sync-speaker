@@ -9,7 +9,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP=build/SyncSpeaker.app
-SUPPORT=Apps/Mac/Support
 
 if command -v npm >/dev/null; then
   (cd web && npm install --no-audit --no-fund && npm run build)
@@ -24,10 +23,10 @@ BIN="$(swift build -c release --show-bin-path)/SyncSpeaker"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/SyncSpeaker"
-cp "$SUPPORT/Info.plist" "$APP/Contents/Info.plist"
+cp Apps/Mac/Info.plist "$APP/Contents/Info.plist"
 cp -R web/dist "$APP/Contents/Resources/web"
 
-sign_args=(--force --sign "${SIGN_ID:--}" --entitlements "$SUPPORT/SyncSpeaker.entitlements")
+sign_args=(--force --sign "${SIGN_ID:--}" --entitlements Apps/Mac/SyncSpeaker.entitlements)
 [[ -n "${SIGN_ID:-}" ]] && sign_args+=(--options runtime)
 codesign "${sign_args[@]}" "$APP"
 codesign --verify --verbose=1 "$APP"

@@ -3,42 +3,22 @@
 
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-// All state structs are opaque so their atomics never cross into Swift.
+// Audio is interleaved stereo float. All state structs are opaque so their atomics never cross into Swift.
 // Every function marked "render thread" is allocation- and lock-free.
 
 // MARK: - Block FIFO (capture IOProc -> processing thread)
 
 typedef struct ss_block_fifo ss_block_fifo;
 
-ss_block_fifo *ss_block_fifo_create(int32_t channels, int32_t max_frames_per_block, int32_t block_count);
+ss_block_fifo *ss_block_fifo_create(int32_t max_frames_per_block, int32_t block_count);
 void ss_block_fifo_destroy(ss_block_fifo *fifo);
 /// Producer (render thread). Returns 0 if the FIFO is full and the block was dropped.
-int32_t ss_block_fifo_push(ss_block_fifo *fifo, int64_t host_ns, const float *interleaved, int32_t frames);
+int32_t ss_block_fifo_push(ss_block_fifo *fifo, int64_t host_ns, const float *stereo, int32_t frames);
 /// Consumer. Returns frames copied, or -1 when empty.
-int32_t ss_block_fifo_pop(ss_block_fifo *fifo, int64_t *host_ns, float *interleaved_out, int32_t max_frames);
+int32_t ss_block_fifo_pop(ss_block_fifo *fifo, int64_t *host_ns, float *stereo_out, int32_t max_frames);
 int64_t ss_block_fifo_dropped(const ss_block_fifo *fifo);
 
-// MARK: - Timeline (absolute-frame-indexed circular buffer)
-
-typedef struct ss_timeline ss_timeline;
-
-/// capacity_frames is rounded up to a power of two.
-ss_timeline *ss_timeline_create(int32_t channels, int64_t capacity_frames);
-void ss_timeline_destroy(ss_timeline *tl);
-/// Writer thread. Forgets all audio and the timing anchor.
-void ss_timeline_reset(ss_timeline *tl);
-/// Writer thread. Stores frames at [frame_index, frame_index+frames) and publishes the anchor:
-/// frame `frame_index` is presented at cluster time `pts_ns`, and frames are `ns_per_frame` apart.
-void ss_timeline_write(ss_timeline *tl, int64_t frame_index, const float *interleaved, int32_t frames,
-                       int64_t pts_ns, double ns_per_frame);
-int32_t ss_timeline_channels(const ss_timeline *tl);
-int64_t ss_timeline_capacity(const ss_timeline *tl);
-
-// MARK: - Playout renderer
+// MARK: - Playout (circular buffer of timestamped frames, rendered in step with the cluster clock)
 
 typedef struct ss_playout ss_playout;
 
@@ -56,8 +36,16 @@ typedef struct ss_playout_stats {
     int32_t locked;         // 1 once playing against a valid anchor
 } ss_playout_stats;
 
-ss_playout *ss_playout_create(ss_timeline *tl, int32_t max_frames_per_render, int32_t overlay_capacity_frames);
+/// capacity_frames is rounded up to a power of two.
+ss_playout *ss_playout_create(int64_t capacity_frames, int32_t overlay_capacity_frames);
 void ss_playout_destroy(ss_playout *p);
+
+/// Writer thread. Forgets all audio and the timing anchor.
+void ss_playout_reset(ss_playout *p);
+/// Writer thread. Stores frames at [frame_index, frame_index+frames) and publishes the anchor:
+/// frame `frame_index` is presented at cluster time `pts_ns`, and frames are `ns_per_frame` apart.
+void ss_playout_write(ss_playout *p, int64_t frame_index, const float *stereo, int32_t frames, int64_t pts_ns,
+                      double ns_per_frame);
 
 // Control setters: any thread, lock-free.
 void ss_playout_set_clock_map(ss_playout *p, int64_t local_ref_ns, int64_t cluster_ref_ns, double rate);
@@ -75,9 +63,5 @@ void ss_playout_get_stats(ss_playout *p, ss_playout_stats *out);
 /// Render thread. Renders `frames` mono samples whose first sample reaches the device's
 /// output stage at local host time `host_ns` (before device latency, which is added internally).
 void ss_playout_render(ss_playout *p, int64_t host_ns, float *mono_out, int32_t frames, double out_sample_rate);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

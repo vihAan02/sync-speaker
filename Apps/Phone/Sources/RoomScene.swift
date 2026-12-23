@@ -1,6 +1,5 @@
 import ARKit
 import SceneKit
-import SyncProtocol
 import UIKit
 
 /// SceneKit content for the room map: reconstructed surfaces colored by what ARKit thinks they are.
@@ -22,11 +21,13 @@ enum RoomScene {
         UIColor(red: 0.98, green: 0.80, blue: 0.08, alpha: 1),
     ]
 
+    static let wallColor = classColors[1], floorColor = classColors[2], tableColor = classColors[4]
+
     private static let fills = classColors.map { surfaceMaterial($0.withAlphaComponent(0.28), lines: false) }
     private static let wires = classColors.map { surfaceMaterial($0.withAlphaComponent(0.85), lines: true) }
     private static let planes = [
-        surfaceMaterial(classColors[2].withAlphaComponent(0.35), lines: false),
-        surfaceMaterial(classColors[1].withAlphaComponent(0.35), lines: false),
+        surfaceMaterial(floorColor.withAlphaComponent(0.35), lines: false),
+        surfaceMaterial(wallColor.withAlphaComponent(0.35), lines: false),
     ]
 
     private static func surfaceMaterial(_ color: UIColor, lines: Bool) -> SCNMaterial {
@@ -144,9 +145,7 @@ final class SpeakerMarker {
     static func speaker(owning node: SCNNode) -> SpeakerID? {
         var current: SCNNode? = node
         while let candidate = current {
-            if let name = candidate.name, name.hasPrefix(prefix) {
-                return SpeakerID(rawValue: String(name.dropFirst(prefix.count)))
-            }
+            if let speaker = SpeakerID(name: candidate.name, prefix: prefix) { return speaker }
             current = candidate.parent
         }
         return nil
@@ -160,8 +159,7 @@ final class SpeakerMarker {
     }
 
     func update(overlay: RoomOverlay, camera: SIMD3<Float>, time: TimeInterval, refreshLabel: Bool) {
-        let here = node.simdWorldPosition
-        let distance = simd_distance(SIMD2(here.x, here.z), SIMD2(camera.x, camera.z))
+        let distance = simd_distance(node.simdWorldPosition.ground, camera.ground)
         let render = overlay.speakers[speaker]
         let listening = overlay.phase == .listening
 
@@ -187,7 +185,7 @@ final class SpeakerMarker {
                 case .mono: "Mono"
                 }
                 let db = 20 * log10(max(render.gain, 0.001))
-                detail = String(format: "%.2f m · %.1f ms · %+.1f dB", distance, render.delayMs, db)
+                detail = String(format: "%.2f m · %.1f ms · %+.1f dB", distance, render.delaySeconds * 1000, db)
             } else if overlay.phase == .placing {
                 chip = overlay.selected == speaker ? "Selected" : "Placed"
             }
@@ -225,61 +223,49 @@ final class SpeakerMarker {
 
     // MARK: Building
 
-    static let leftColor = UIColor(red: 0.32, green: 0.66, blue: 1.00, alpha: 1)
-    static let rightColor = UIColor(red: 1.00, green: 0.60, blue: 0.04, alpha: 1)
-    static let selectedColor = UIColor(red: 0.38, green: 0.75, blue: 0.45, alpha: 1)
+    static let leftColor = RoomScene.wallColor
+    static let rightColor = RoomScene.tableColor
+    static let selectedColor = RoomScene.floorColor
 
     private func buildModel() {
-        let aluminium = SCNMaterial()
-        aluminium.lightingModel = .physicallyBased
-        aluminium.diffuse.contents = UIColor(white: 0.84, alpha: 1)
+        func solid(white: CGFloat, roughness: CGFloat) -> SCNMaterial {
+            let material = SCNMaterial()
+            material.lightingModel = .physicallyBased
+            material.diffuse.contents = UIColor(white: white, alpha: 1)
+            material.roughness.contents = roughness
+            return material
+        }
+        let aluminium = solid(white: 0.84, roughness: 0.35)
         aluminium.metalness.contents = 0.75
-        aluminium.roughness.contents = 0.35
         aluminium.transparency = 0.85
-        let dark = SCNMaterial()
-        dark.lightingModel = .physicallyBased
-        dark.diffuse.contents = UIColor(white: 0.12, alpha: 1)
-        dark.roughness.contents = 0.6
-
-        // MacBook Air proportions, in meters. The screen faces +Z, toward the person who placed it.
-        let base = SCNNode(geometry: SCNBox(width: 0.304, height: 0.012, length: 0.215, chamferRadius: 0.004))
-        base.geometry?.firstMaterial = aluminium
-        base.position = SCNVector3(0, 0.006, 0)
-        let keyboard = SCNNode(geometry: SCNBox(width: 0.27, height: 0.001, length: 0.095, chamferRadius: 0.002))
-        keyboard.geometry?.firstMaterial = dark
-        keyboard.position = SCNVector3(0, 0.0125, -0.03)
-        let trackpad = SCNNode(geometry: SCNBox(width: 0.125, height: 0.001, length: 0.075, chamferRadius: 0.003))
-        trackpad.geometry?.firstMaterial = dark
-        trackpad.opacity = 0.5
-        trackpad.position = SCNVector3(0, 0.0125, 0.06)
-
-        let hinge = SCNNode()
-        hinge.position = SCNVector3(0, 0.012, -0.105)
-        hinge.eulerAngles.x = -0.3
-        let lid = SCNNode(geometry: SCNBox(width: 0.304, height: 0.205, length: 0.006, chamferRadius: 0.003))
-        lid.geometry?.firstMaterial = aluminium
-        lid.position = SCNVector3(0, 0.1025, 0)
-        let screen = SCNNode(geometry: SCNPlane(width: 0.28, height: 0.18))
-        let screenMaterial = SCNMaterial()
-        screenMaterial.lightingModel = .constant
-        screenMaterial.diffuse.contents = Self.screenImage(speaker: speaker)
-        screen.geometry?.firstMaterial = screenMaterial
-        screen.position = SCNVector3(0, 0.1025, 0.0035)
-        hinge.addChildNode(lid)
-        hinge.addChildNode(screen)
-
-        // Invisible, slightly larger box so the marker is easy to tap.
-        let hitBox = SCNNode(geometry: SCNBox(width: 0.36, height: 0.26, length: 0.28, chamferRadius: 0))
+        let dark = solid(white: 0.12, roughness: 0.6)
+        let screen = SCNMaterial()
+        screen.lightingModel = .constant
+        screen.diffuse.contents = Self.screenImage(speaker: speaker)
         let invisible = SCNMaterial()
         invisible.colorBufferWriteMask = []
         invisible.writesToDepthBuffer = false
-        hitBox.geometry?.firstMaterial = invisible
-        hitBox.position = SCNVector3(0, 0.12, 0)
 
-        for part in [base, keyboard, trackpad, hinge, lid, screen, hitBox] {
+        @discardableResult
+        func add(_ geometry: SCNGeometry?, _ material: SCNMaterial?, to parent: SCNNode, y: Float, z: Float) -> SCNNode {
+            let part = SCNNode(geometry: geometry)
+            geometry?.firstMaterial = material
+            part.position = SCNVector3(0, y, z)
             part.categoryBitMask = RoomScene.markerCategory
+            parent.addChildNode(part)
+            return part
         }
-        [base, keyboard, trackpad, hinge, hitBox].forEach(model.addChildNode)
+        // MacBook Air proportions, in meters. The screen faces +Z, toward the person who placed it.
+        add(SCNBox(width: 0.304, height: 0.012, length: 0.215, chamferRadius: 0.004), aluminium, to: model, y: 0.006, z: 0)
+        add(SCNBox(width: 0.27, height: 0.001, length: 0.095, chamferRadius: 0.002), dark, to: model, y: 0.0125, z: -0.03)
+        add(SCNBox(width: 0.125, height: 0.001, length: 0.075, chamferRadius: 0.003), dark, to: model, y: 0.0125, z: 0.06)
+            .opacity = 0.5
+        let hinge = add(nil, nil, to: model, y: 0.012, z: -0.105)
+        hinge.eulerAngles.x = -0.3
+        add(SCNBox(width: 0.304, height: 0.205, length: 0.006, chamferRadius: 0.003), aluminium, to: hinge, y: 0.1025, z: 0)
+        add(SCNPlane(width: 0.28, height: 0.18), screen, to: hinge, y: 0.1025, z: 0.0035)
+        // Invisible, slightly larger box so the marker is easy to tap.
+        add(SCNBox(width: 0.36, height: 0.26, length: 0.28, chamferRadius: 0), invisible, to: model, y: 0.12, z: 0)
         node.addChildNode(model)
     }
 
@@ -344,66 +330,52 @@ final class SpeakerMarker {
 
     // MARK: Images
 
-    private static let dashImage: UIImage = {
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: CGSize(width: 4, height: 32), format: format).image { _ in
-            UIColor.white.setFill()
-            UIRectFill(CGRect(x: 0, y: 0, width: 4, height: 18))
-        }
-    }()
+    private static let dashImage = image(width: 4, height: 32, scale: 1) { _ in
+        UIColor.white.setFill()
+        UIRectFill(CGRect(x: 0, y: 0, width: 4, height: 18))
+    }
 
     private static func screenImage(speaker: SpeakerID) -> UIImage {
-        let size = CGSize(width: 560, height: 360)
-        return UIGraphicsImageRenderer(size: size).image { context in
+        UIGraphicsImageRenderer(size: CGSize(width: 560, height: 360)).image { context in
             let colors = [UIColor(red: 0.05, green: 0.08, blue: 0.16, alpha: 1).cgColor,
                           UIColor(red: 0.10, green: 0.20, blue: 0.36, alpha: 1).cgColor]
             if let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: [0, 1]) {
-                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height),
-                                                     options: [])
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 560, y: 360), options: [])
             }
-            let letter = NSAttributedString(string: speaker.rawValue, attributes: [
-                .font: UIFont.systemFont(ofSize: 220, weight: .bold),
-                .foregroundColor: UIColor.white,
-            ])
-            let letterSize = letter.size()
-            letter.draw(at: CGPoint(x: (size.width - letterSize.width) / 2, y: (size.height - letterSize.height) / 2 - 16))
-            let caption = NSAttributedString(string: "SyncSpeaker", attributes: [
-                .font: UIFont.systemFont(ofSize: 30, weight: .medium),
-                .foregroundColor: UIColor(white: 1, alpha: 0.6),
-            ])
-            caption.draw(at: CGPoint(x: (size.width - caption.size().width) / 2, y: size.height - 64))
+            let letter = text(speaker.rawValue, .systemFont(ofSize: 220, weight: .bold))
+            letter.draw(at: CGPoint(x: (560 - letter.size().width) / 2, y: (360 - letter.size().height) / 2 - 16))
+            let caption = text("SyncSpeaker", .systemFont(ofSize: 30, weight: .medium), UIColor(white: 1, alpha: 0.6))
+            caption.draw(at: CGPoint(x: (560 - caption.size().width) / 2, y: 360 - 64))
         }
     }
 
     private static func badgeImage(title: String, chip: String?, chipColor: UIColor, detail: String) -> UIImage {
-        let size = CGSize(width: 560, height: 200)
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-        format.scale = 2
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        image(width: 560, height: 200, scale: 2) { bounds in
             UIColor(white: 0.04, alpha: 0.8).setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4), cornerRadius: 40).fill()
-            NSAttributedString(string: title, attributes: [
-                .font: UIFont.systemFont(ofSize: 58, weight: .semibold),
-                .foregroundColor: UIColor.white,
-            ]).draw(at: CGPoint(x: 36, y: 26))
+            UIBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 4), cornerRadius: 40).fill()
+            text(title, .systemFont(ofSize: 58, weight: .semibold)).draw(at: CGPoint(x: 36, y: 26))
             if let chip {
-                let text = NSAttributedString(string: chip, attributes: [
-                    .font: UIFont.systemFont(ofSize: 38, weight: .bold),
-                    .foregroundColor: UIColor.black,
-                ])
-                let textSize = text.size()
-                let rect = CGRect(x: size.width - 36 - textSize.width - 40, y: 34, width: textSize.width + 40, height: 64)
+                let chip = text(chip, .systemFont(ofSize: 38, weight: .bold), .black)
+                let size = chip.size()
+                let rect = CGRect(x: bounds.width - 36 - size.width - 40, y: 34, width: size.width + 40, height: 64)
                 chipColor.setFill()
                 UIBezierPath(roundedRect: rect, cornerRadius: 32).fill()
-                text.draw(at: CGPoint(x: rect.minX + 20, y: rect.midY - textSize.height / 2))
+                chip.draw(at: CGPoint(x: rect.minX + 20, y: rect.midY - size.height / 2))
             }
-            NSAttributedString(string: detail, attributes: [
-                .font: UIFont.monospacedDigitSystemFont(ofSize: 40, weight: .medium),
-                .foregroundColor: UIColor(white: 1, alpha: 0.78),
-            ]).draw(at: CGPoint(x: 36, y: 120))
+            text(detail, .monospacedDigitSystemFont(ofSize: 40, weight: .medium), UIColor(white: 1, alpha: 0.78))
+                .draw(at: CGPoint(x: 36, y: 120))
         }
+    }
+
+    private static func image(width: CGFloat, height: CGFloat, scale: CGFloat, draw: (CGRect) -> Void) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = scale
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in draw(bounds) }
+    }
+
+    private static func text(_ string: String, _ font: UIFont, _ color: UIColor = .white) -> NSAttributedString {
+        NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
     }
 }
