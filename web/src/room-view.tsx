@@ -1,6 +1,6 @@
 import { animate, type JSAnimation } from "animejs";
 import { ToggleGroup } from "radix-ui";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { gainDb } from "./format";
 import { reducedMotion, useReveal } from "./motion";
 import { roleNames } from "./roles";
@@ -32,32 +32,57 @@ export function RoomView({ state, send }: { state: UIState; send: Send }) {
         ) : null}
       </Card>
 
-      <section data-reveal className="flex flex-col gap-3" aria-labelledby="spatial-heading">
-        <h2 id="spatial-heading" className="font-medium">Spatial mode</h2>
-        <ToggleGroup.Root
-          type="single"
-          value={state.spatialMode}
-          onValueChange={(mode) => mode && send({ cmd: "spatialMode", text: mode })}
-          className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
-          aria-label="Spatial mode"
-        >
-          {[["off", "Off"], ["sweetSpot", "Sweet spot"]].map(([mode, label]) => (
-            <ToggleGroup.Item
-              key={mode}
-              value={mode}
-              className="h-10 rounded-md font-medium text-muted-foreground transition-all outline-none hover:text-foreground focus:z-10 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-card"
-            >
-              {label}
-            </ToggleGroup.Item>
-          ))}
-        </ToggleGroup.Root>
-        <p className="text-pretty text-muted-foreground">
-          {state.spatialMode === "sweetSpot"
-            ? "Every speaker is delayed and leveled so they all reach you together, and each side stays on the correct side as you move."
-            : "All speakers play in lockstep with fixed channels. Turn on Sweet spot to follow where you are."}
-        </p>
-      </section>
+      <Setting
+        title="Spatial mode"
+        options={[["off", "Off"], ["sweetSpot", "Sweet spot"]]}
+        value={state.spatialMode}
+        onChange={(mode) => send({ cmd: "spatialMode", text: mode })}
+      >
+        {state.spatialMode === "sweetSpot"
+          ? "Every speaker is delayed and leveled so they all reach you together, and each side stays on the correct side as you move."
+          : "All speakers play in lockstep with fixed channels. Turn on Sweet spot to follow where you are."}
+      </Setting>
+      <Setting
+        title="Map mode"
+        options={[["off", "Off"], ["on", "On"]]}
+        value={state.mapMode ? "on" : "off"}
+        onChange={(mode) => send({ cmd: "mapMode", value: mode === "on" ? 1 : 0 })}
+      >
+        {state.mapMode
+          ? "Every speaker with a screen is showing a code. Scan the room in the iPhone app and walk past each one within 2\u00a0m, or up close for a phone."
+          : "Turn on to have every speaker with a screen show a code. The iPhone app then places them without a tap."}
+      </Setting>
     </div>
+  );
+}
+
+/** A choice between a few options, with a line on what the current one does. */
+function Setting({ title, options, value, onChange, children }: {
+  title: string; options: [string, string][]; value: string; onChange: (value: string) => void; children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section data-reveal className="flex flex-col gap-3" aria-labelledby={id}>
+      <h2 id={id} className="font-medium">{title}</h2>
+      <ToggleGroup.Root
+        type="single"
+        value={value}
+        onValueChange={(next) => next && onChange(next)}
+        className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+        aria-labelledby={id}
+      >
+        {options.map(([option, label]) => (
+          <ToggleGroup.Item
+            key={option}
+            value={option}
+            className="h-10 rounded-md font-medium text-muted-foreground transition-all outline-none hover:text-foreground focus:z-10 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-card"
+          >
+            {label}
+          </ToggleGroup.Item>
+        ))}
+      </ToggleGroup.Root>
+      <p className="text-pretty text-muted-foreground">{children}</p>
+    </section>
   );
 }
 

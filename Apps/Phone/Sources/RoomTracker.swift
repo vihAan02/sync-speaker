@@ -4,7 +4,7 @@ import Observation
 import simd
 
 /// ARKit world tracking in three steps: scan the room into a map, place the speakers by tapping them in the camera
-/// view (in map mode the camera finds the Macs by itself), then stream the listener's position and facing direction to the leader while they walk around.
+/// view (in map mode the camera finds those with a screen by itself), then stream the listener's position and facing direction to the leader while they walk around.
 @MainActor
 @Observable
 final class RoomTracker: NSObject {
@@ -48,8 +48,10 @@ final class RoomTracker: NSObject {
 
     /// Messages for the leader: poses at ~30 Hz, speaker anchors, resets and lock changes.
     @ObservationIgnored var onMessage: (@MainActor (PhoneMessage) -> Void)?
-    /// Whether the Macs are showing their targets.
+    /// Whether the speakers are showing their targets.
     @ObservationIgnored var mapMode = false
+    /// What each speaker is, which says where it is relative to its target.
+    @ObservationIgnored var kinds: [SpeakerID: SpeakerKind] = [:]
     @ObservationIgnored private var fixes: [SpeakerID: MarkerFix] = [:]
     /// The camera leaves these alone.
     @ObservationIgnored private var placedByHand: Set<SpeakerID> = []
@@ -161,7 +163,7 @@ final class RoomTracker: NSObject {
         if phase == .listening { saveRoom() }
     }
 
-    /// Has the Macs show their targets, and looks for all of them again.
+    /// Has the speakers show their targets, and looks for all of them again.
     func setMapMode(_ on: Bool) {
         mapMode = on
         (fixes, placedByHand) = ([:], [])
@@ -184,17 +186,19 @@ final class RoomTracker: NSObject {
         }
     }
 
-    /// Places the Macs the camera sees, and moves them as more pictures make their position more certain.
+    /// Places the speakers the camera sees, and moves them as more pictures make their position more certain.
     func place(_ sightings: [MarkerSighting], camera: simd_double4x4) {
         guard mapMode, phase == .scanning || phase == .placing else { return }
         for sighting in sightings {
             let speaker = sighting.marker.speaker
             guard !placedByHand.contains(speaker) else { continue }
-            let isNew = fixes[speaker] == nil
-            fixes[speaker, default: MarkerFix()].add(sighting, camera: camera)
-            guard let fix = fixes[speaker] else { continue }
+            var fix = fixes[speaker] ?? MarkerFix()
+            let isNew = !fix.isPlaced
+            fix.add(sighting, camera: camera)
+            fixes[speaker] = fix
+            guard fix.isPlaced else { continue }
             if isNew { found += 1 }
-            let point = SIMD3<Float>(fix.base(of: sighting.marker))
+            let point = SIMD3<Float>(fix.position(of: kinds[speaker] ?? .mac))
             if !isNew, let current = anchors[speaker], simd_distance(current, point) < 0.015 { continue }
             place(speaker, at: point, facing: SIMD3<Float>(fix.facing).ground)
         }

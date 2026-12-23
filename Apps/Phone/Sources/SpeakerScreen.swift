@@ -13,6 +13,8 @@ final class PhoneSpeaker {
     private(set) var status = ""
     /// Its letter among the speakers, once the leader has given it one.
     private(set) var letter: SpeakerID?
+    /// Whether to show the code that another iPhone recognizes this one by.
+    private(set) var mapMode = false
 
     @ObservationIgnored private var stopPlaying: (() -> Void)?
 
@@ -39,12 +41,13 @@ final class PhoneSpeaker {
     func stop() {
         stopPlaying?()
         stopPlaying = nil
-        (isOn, isPlaying, status, letter) = (false, false, "", nil)
+        (isOn, isPlaying, status, letter, mapMode) = (false, false, "", nil, false)
     }
 
     private func update(_ node: FollowerNode, _ output: PhoneOutput) {
         let link = node.linkStatus
         letter = link.connected ? output.plan?.letter : nil
+        mapMode = link.connected && output.plan?.mapMode == true
         isPlaying = link.connected && output.problem == nil && output.statuses.allSatisfy(\.playout.locked)
         status = if let problem = output.problem { "Paused: \(problem)" }
             else if !link.connected { link.text.prefix(1).uppercased() + link.text.dropFirst() }
@@ -68,7 +71,13 @@ struct SpeakerScreen: View {
         VStack(spacing: 24) {
             Spacer()
             Group {
-                if let letter = speaker.letter {
+                if speaker.mapMode, let code = speaker.letter.flatMap({ MapMarker(speaker: $0, size: nil).code() }) {
+                    Image(decorative: code, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                        .padding(32)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 24))
+                } else if let letter = speaker.letter {
                     Text(letter.rawValue)
                         .font(.system(size: 80, weight: .bold))
                         .foregroundStyle(speaker.isPlaying ? Color.white : .secondary)
@@ -79,12 +88,12 @@ struct SpeakerScreen: View {
                     Image(uiImage: UIImage(named: "icon") ?? UIImage()).resizable()
                 }
             }
-            .frame(width: 144, height: 144)
+            .frame(width: speaker.mapMode ? 300 : 144, height: speaker.mapMode ? 300 : 144)
             .accessibilityHidden(true)
 
             VStack(spacing: 6) {
                 Text(speaker.isOn ? speaker.name : "Use this iPhone as a speaker").font(.title2.weight(.semibold))
-                Text(speaker.isOn ? speaker.status : "It plays in step with your Mac and the other speakers.")
+                Text(speaker.mapMode ? "Map mode: speaker \(speaker.letter?.rawValue ?? "")" : speaker.isOn ? speaker.status : "It plays in step with your Mac and the other speakers.")
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
