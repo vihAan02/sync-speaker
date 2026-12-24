@@ -68,7 +68,7 @@ class Speaker {
   private wakeLock?: { release(): Promise<void> };
 
   constructor(private name: string, private onStatus: (status: string, detail: string, letter?: string) => void,
-              private onMapMode: (letter?: string) => void) {
+              private onMapMode: (letter?: string, lost?: boolean) => void) {
     // iPhones treat this as music: it plays with the ring switch off.
     const session = (navigator as { audioSession?: { type: string } }).audioSession;
     if (session) session.type = "playback";
@@ -122,7 +122,7 @@ class Speaker {
     };
     socket.onclose = () => {
       this.plan = undefined;
-      this.onMapMode();
+      this.onMapMode(undefined, true);
       this.renderer.locked = false;
       if (!this.stopped) setTimeout(() => !this.stopped && this.connect(), 1500);
     };
@@ -220,6 +220,8 @@ const map = element<HTMLButtonElement>("map");
 let speaker: Speaker | undefined;
 /** The speaker whose map mode code is wanted. It stays wanted after closing the code by hand. */
 let mapped: string | undefined;
+/** Closed by hand, until map mode ends. */
+let closed = false;
 
 /** Squares per side of the code (MapMarker.modules), and the empty border it needs. */
 const CODE = 21;
@@ -233,7 +235,9 @@ function sizeCode() {
   code.style.width = code.style.height = `${square * CODE}px`;
 }
 
-function showCode(letter?: string) {
+/** `lost` says that only the connection ended, and not map mode. */
+function showCode(letter?: string, lost = false) {
+  if (!letter && !lost) closed = false;
   if (letter === mapped) return;
   mapped = letter;
   if (letter) {
@@ -242,12 +246,14 @@ function showCode(letter?: string) {
     map.setAttribute("aria-label", `Map mode code of speaker ${letter}. Press to close.`);
     sizeCode();
   }
-  document.body.classList.toggle("mapping", letter !== undefined);
+  const shown = letter !== undefined && !closed;
+  document.body.classList.toggle("mapping", shown);
   // Lets a TV remote's OK button close it.
-  (letter ? map : toggle).focus();
+  (shown ? map : toggle).focus();
 }
 
 map.onclick = () => {
+  closed = true;
   document.body.classList.remove("mapping");
   toggle.focus();
 };
