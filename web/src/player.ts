@@ -95,7 +95,7 @@ export class Renderer {
   private master = 0;
   private mix = [new Float64Array(8), new Float64Array(8)];
   private edges = "";
-  private filters: Biquad[] = [];
+  private filters: (Biquad | undefined)[] = [];
   private fast = 0;
   private slow = 0;
   private gate = 0;
@@ -180,17 +180,20 @@ export class Renderer {
     const edges = `${lowHz} ${highHz} ${rate.toFixed(0)}`;
     if (edges !== this.edges) {
       this.edges = edges;
-      this.filters = [lowHz, lowHz, highHz, highHz].flatMap((hz, k): Biquad[] => {
-        if (hz <= 0) return [];
+      this.filters = [lowHz, lowHz, highHz, highHz].map((hz, k) => {
+        if (hz <= 0) return undefined;
+        // Keeps the running state, so that moving an edge doesn't click.
+        const { z1, z2 } = this.filters[k] ?? { z1: [0, 0], z2: [0, 0] };
         const w = (2 * Math.PI * Math.min(hz, 0.45 * rate)) / rate;
         const alpha = Math.sin(w) / (2 * BUTTERWORTH_Q[k % 2]);
         const a0 = 1 + alpha;
         const highPass = k < 2;
         const b = highPass ? 1 + Math.cos(w) : 1 - Math.cos(w);
-        return [{ b0: b / 2 / a0, b1: (highPass ? -b : b) / a0, b2: b / 2 / a0, a1: (-2 * Math.cos(w)) / a0, a2: (1 - alpha) / a0, z1: [0, 0], z2: [0, 0] }];
+        return { b0: b / 2 / a0, b1: (highPass ? -b : b) / a0, b2: b / 2 / a0, a1: (-2 * Math.cos(w)) / a0, a2: (1 - alpha) / a0, z1, z2 };
       });
     }
     for (const f of this.filters) {
+      if (!f) continue;
       [left, right].forEach((data, side) => {
         for (let k = 0; k < data.length; k++) {
           const x = data[k];
