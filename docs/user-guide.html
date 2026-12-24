@@ -323,13 +323,14 @@ scripts/build-app.sh</code></pre>
             <div>Clock: offset 0.009 ms · jitter 0.007 ms · rtt 3.1 ms</div>
             <div class="ok">Playout: locked · err 0.000 ms · buffer 242 ms · underruns 0</div>
           </div>
-          <p class="caption">Example only. Within a few seconds the link says <em>connected</em> and playout says <em>locked</em>.</p>
+          <p class="caption">Example only. Within a few seconds the link says <em>connected</em> and playout says <em>locked</em>. If several leaders are nearby, the menu asks which one to follow. From then on Mac B follows only that Mac.</p>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>If it stays on "searching for leader…"</h3><span class="chip b">Mac B</span></div>
           <p>
-            Type Mac A's network name in the <em>Leader host</em> field and press Return, then select Follower (B) again.
-            Find the name on Mac A in <span class="path">System Settings<i>›</i>General<i>›</i>Sharing</span>, under
+            If the menu names another Mac, click <span class="path">Forget</span>. On your own Wi-Fi, you can also type
+            Mac A's network name in the <em>Leader host</em> field and press Return. On public or guest Wi-Fi leave that
+            field blank, or Mac B can't use the direct link. Find the name on Mac A in <span class="path">System Settings<i>›</i>General<i>›</i>Sharing</span>, under
             <em>Local hostname</em>, for example <code>MacBook-Pro.local</code>.
           </p>
         </div></li>
@@ -451,7 +452,15 @@ scripts/build-app.sh</code></pre>
         </div>
         <div class="fix">
           <h3>Mac B keeps searching for the leader</h3>
-          <p>Allow SyncSpeaker in <span class="path">Privacy &amp; Security<i>›</i>Local Network</span> on both Macs, type Mac A's hostname on Mac B, and if the firewall is on, allow incoming connections for SyncSpeaker on Mac A.</p>
+          <p>Allow SyncSpeaker in <span class="path">Privacy &amp; Security<i>›</i>Local Network</span> on both Macs, and if the firewall is on, allow incoming connections for SyncSpeaker on Mac A. If the menu is searching for the wrong Mac, click <span class="path">Forget</span>. On your own Wi-Fi, typing Mac A's hostname on Mac B also helps.</p>
+        </div>
+        <div class="fix">
+          <h3>You're on public or guest Wi-Fi</h3>
+          <p>Keep Wi-Fi on and the Macs within about 10 m of each other, and leave <em>Leader host</em> blank. If a host is filled in, clear it and press Return. The menu then says <em>connected to … (direct Wi-Fi)</em>. The web remote and the iPhone app still need a network that lets devices reach each other, so play from Music on Mac A or open the remote on Mac A itself.</p>
+        </div>
+        <div class="fix">
+          <h3>Mac B is connected but silent, and says "waiting for the leader's clock"</h3>
+          <p>This normally takes a second. If it stays that way, allow incoming connections for SyncSpeaker in Mac A's firewall.</p>
         </div>
         <div class="fix">
           <h3>Crackles, dropouts, or underruns going up</h3>

@@ -6,12 +6,14 @@ import SyncProtocol
 /// Usage:
 ///   SyncSpeaker                                       menu-bar app (role chosen in the menu)
 ///   SyncSpeaker --role leader [--source tap|tone] [--web-root DIR] [--volume 0...1]
-///   SyncSpeaker --role follower [--leader-host HOST]
+///   SyncSpeaker --role follower [--leader-host HOST | --any-leader]
+///                                                     --any-leader forgets which leader this Mac follows
 ///   SyncSpeaker --capture-test SECONDS OUT.wav        record the system tap to a WAV (diagnostic)
 struct CommandLineOptions {
     var role: NodeRole?
     var source = LeaderSource.Kind.systemTap
     var leaderHost: String?
+    var anyLeader = false
     var webRoot: String?
     var volume: Double?
     var captureTest: (seconds: Double, path: String)?
@@ -23,6 +25,7 @@ struct CommandLineOptions {
             case "--role": role = it.next().flatMap(NodeRole.init(rawValue:))
             case "--source": source = it.next().flatMap(LeaderSource.Kind.init(rawValue:)) ?? .systemTap
             case "--leader-host": leaderHost = it.next()
+            case "--any-leader": anyLeader = true
             case "--web-root": webRoot = it.next()
             case "--volume": volume = it.next().flatMap(Double.init)
             case "--capture-test":
@@ -60,6 +63,7 @@ if let test = options.captureTest {
     setvbuf(stdout, nil, _IOLBF, 0)
     let settings = SettingsStore()
     settings.masterVolumeOverride = options.volume
+    if options.anyLeader { settings.savedLeader = nil }
     MainActor.assumeIsolated {
         let runner = NodeRunner(settings: settings, music: MusicController())
         do {

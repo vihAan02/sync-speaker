@@ -46,5 +46,6 @@ let package = Package(
         .testTarget(name: "CalibrationTests", dependencies: ["Calibration"]),
         .testTarget(name: "PlayoutTests", dependencies: ["Playout", "CDSP", "SyncProtocol"]),
         .testTarget(name: "SyncProtocolTests", dependencies: ["SyncProtocol"]),
+        .testTarget(name: "TransportTests", dependencies: ["Transport"]),
     ]
 )

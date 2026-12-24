@@ -70,8 +70,14 @@ public final class PlayoutEngine: @unchecked Sendable {
 
     // MARK: Control
 
+    /// Playout is silent until the first clock map. Call this and `clearClockMap` from one thread at a time.
     public func setClockMap(localRefNs: Int64, clusterRefNs: Int64, rate: Double) {
         ss_playout_set_clock_map(renderer, localRefNs, clusterRefNs, rate)
+    }
+
+    /// Goes silent and unlocked until the next `setClockMap`.
+    public func clearClockMap() {
+        ss_playout_clear_clock_map(renderer)
     }
 
     public func setOutputLatency(seconds: Double) {

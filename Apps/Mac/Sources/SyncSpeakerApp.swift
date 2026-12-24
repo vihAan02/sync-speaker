@@ -30,6 +30,8 @@ struct MenuContent: View {
     let runner: NodeRunner
     @State private var lines: [String] = []
     @State private var leaderHost = ""
+    @State private var leaderChoices: [LeaderIdentity] = []
+    @State private var savedLeader: LeaderIdentity?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -49,7 +51,19 @@ struct MenuContent: View {
                 HStack {
                     TextField("Leader host (blank = Bonjour)", text: $leaderHost)
                         .textFieldStyle(.roundedBorder)
-                        .onSubmit { runner.settings.leaderHost = leaderHost.isEmpty ? nil : leaderHost }
+                        .onSubmit { runner.setLeaderHost(leaderHost.isEmpty ? nil : leaderHost) }
+                }
+            }
+
+            if runner.role == .follower {
+                ForEach(leaderChoices) { leader in
+                    Button("Follow \(leader.name)") { runner.follow(leader) }
+                }
+                if let savedLeader, leaderHost.isEmpty {
+                    HStack {
+                        Text("Follows only \(savedLeader.name)").font(.caption)
+                        Button("Forget") { runner.follow(nil) }.controlSize(.small)
+                    }
                 }
             }
 
@@ -77,6 +91,8 @@ struct MenuContent: View {
         .task {
             while !Task.isCancelled {
                 lines = runner.statusLines()
+                leaderChoices = runner.leaderChoices
+                savedLeader = runner.settings.savedLeader
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }

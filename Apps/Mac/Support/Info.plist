@@ -31,6 +31,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_syncspeaker._tcp</string>
+		<string>_syncspeaker._udp</string>
 	</array>
 </dict>
 </plist>

@@ -28,14 +28,15 @@ public final class LinkConnection: @unchecked Sendable {
         self.onEvent = onEvent
     }
 
-    public static func tcpParameters() -> NWParameters {
+    /// - Parameter peerToPeer: also use AWDL, the direct Mac-to-Mac Wi-Fi link AirDrop uses.
+    public static func tcpParameters(peerToPeer: Bool = true) -> NWParameters {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         tcp.enableKeepalive = true
         tcp.keepaliveIdle = 2
         let params = NWParameters(tls: nil, tcp: tcp)
         params.serviceClass = .interactiveVoice
-        params.includePeerToPeer = true
+        params.includePeerToPeer = peerToPeer
         return params
     }
 
@@ -73,6 +74,11 @@ public final class LinkConnection: @unchecked Sendable {
     /// The interface carrying the connection, once connected (`awdl0` for peer-to-peer Wi-Fi).
     public var interface: NWInterface? {
         connection.currentPath?.availableInterfaces.first
+    }
+
+    /// The Macs are talking directly over peer-to-peer Wi-Fi, not through the network.
+    public var isDirect: Bool {
+        interface?.name.hasPrefix("awdl") == true
     }
 
     public func send(_ message: ControlMessage) {

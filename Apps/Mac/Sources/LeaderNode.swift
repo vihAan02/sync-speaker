@@ -27,7 +27,9 @@ final class LeaderNode: @unchecked Sendable {
     private var phoneConnected = false
     private var lastPlan: RenderPlan?
     private var targets: [SpeakerID: SpeakerRender] = [.a: SpeakerRender(channel: .left), .b: SpeakerRender(channel: .right)]
-    private var follower: (peer: UUID, status: NodeStatus?)?
+    private var follower: (link: Pairing.FollowerLink, status: NodeStatus?)?
+    /// The follower we control, also while it is briefly gone.
+    private var followerNodeID: String?
     private var calibration = UIState.Calibration()
     private var pendingReports: [UInt64: CheckedContinuation<CalibrationReport?, Never>] = [:]
     private var musicState = UIState.Music()
@@ -37,6 +39,8 @@ final class LeaderNode: @unchecked Sendable {
     private var serverTask: Task<Void, Never>?
     private var musicTask: Task<Void, Never>?
     private(set) var serverError: String?
+    private var clockProblem: String?
+    private var linkProblem: String?
 
     init(settings: SettingsStore, music: MusicController, webRoot: String, sourceKind: LeaderSource.Kind) {
         self.settings = settings
@@ -54,10 +58,13 @@ final class LeaderNode: @unchecked Sendable {
         audio.engine.setMaster(settings.masterVolume)
         audio.engine.trim = 0
         try audio.start() // start output first so our process is excluded from the tap
+        clock.onProblem = { [weak self] problem in self?.lock.withLock { self?.clockProblem = problem } }
         try clock.start()
+        link.onProblem = { [weak self] problem in self?.lock.withLock { self?.linkProblem = problem } }
         link.onControl = { [weak self] peer, message in self?.handleLink(peer: peer, message: message) }
         link.onPeersChanged = { [weak self] in self?.refreshFollower() }
-        try link.start(serviceName: name, httpPort: SyncConstants.httpPort, hostName: HostNames.localHostName)
+        try link.start(serviceName: name, nodeID: settings.nodeID, httpPort: SyncConstants.httpPort,
+                       hostName: HostNames.localHostName)
         do {
             try source.start()
         } catch {
@@ -128,7 +135,7 @@ final class LeaderNode: @unchecked Sendable {
         }
         let followerPeer = lock.withLock { () -> UUID? in
             targets = renders
-            return follower?.peer
+            return follower?.link.connection
         }
         audio.engine.setRender(renders[.a]!)
         if let followerPeer {
@@ -153,20 +160,28 @@ final class LeaderNode: @unchecked Sendable {
     // MARK: Link
 
     private func refreshFollower() {
-        let followers = link.connectedPeers.filter { $0.hello?.role == .follower }
+        let connected = link.connectedPeers.compactMap { peer -> Pairing.FollowerLink? in
+            guard let hello = peer.hello, hello.role == .follower else { return nil }
+            return Pairing.FollowerLink(connection: peer.connection.id, nodeID: hello.nodeID)
+        }
         lock.withLock {
-            if let first = followers.first {
-                if follower?.peer != first.connection.id { follower = (first.connection.id, nil) }
-            } else {
+            guard let chosen = Pairing.follower(connected: connected, nodeID: followerNodeID) else {
                 follower = nil
+                return
             }
+            if followerNodeID == nil { followerNodeID = chosen.nodeID }
+            guard chosen != follower?.link else { return }
+            follower = (chosen, chosen.nodeID == follower?.link.nodeID ? follower?.status : nil)
         }
     }
+
+    /// Why followers can't reach this leader, if they can't.
+    var networkProblem: String? { lock.withLock { linkProblem ?? clockProblem } }
 
     private func handleLink(peer: UUID, message: ControlMessage) {
         switch message {
         case .status(let status):
-            lock.withLock { if follower?.peer == peer { follower?.status = status } }
+            lock.withLock { if follower?.link.connection == peer { follower?.status = status } }
         case .calibrationResult(let report):
             lock.withLock { pendingReports.removeValue(forKey: report.id) }?.resume(returning: report)
         default:
@@ -177,7 +192,7 @@ final class LeaderNode: @unchecked Sendable {
     // MARK: Calibration
 
     func calibrateSync() async {
-        let (peer, busy) = lock.withLock { (follower?.peer, calibrating) }
+        let (peer, busy) = lock.withLock { (follower?.link.connection, calibrating) }
         guard !busy else { return }
         guard let peer else {
             lock.withLock { calibration = .init(status: "failed", message: "No follower connected") }
@@ -265,7 +280,7 @@ final class LeaderNode: @unchecked Sendable {
                 playoutLatencyMs: settings.playoutLatencyMs, masterVolume: settings.masterVolume, music: musicState,
                 capture: UIState.Capture(active: sourceStats.active, sampleRate: sourceStats.sampleRate,
                                          levelDb: sourceStats.levelDb, dropped: sourceStats.dropped,
-                                         error: sourceStats.error ?? serverError),
+                                         error: sourceStats.error ?? linkProblem ?? clockProblem ?? serverError),
                 calibration: calibration)
         }
     }

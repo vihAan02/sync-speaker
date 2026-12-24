@@ -223,6 +223,7 @@ struct ss_playout {
     _Atomic(int64_t) clock_local;
     _Atomic(int64_t) clock_cluster;
     _Atomic(uint64_t) clock_rate_bits;
+    _Atomic(int32_t) clock_valid;
     _Atomic(int64_t) out_latency_ns;
     _Atomic(int64_t) trim_ns;
 
@@ -248,6 +249,7 @@ struct ss_playout {
     float gain, mix_l, mix_r, master;
     int64_t last_clock_local, last_clock_cluster;
     double last_clock_rate;
+    int last_clock_valid;
     double last_delay;
     float last_gain, last_mixl, last_mixr;
 };
@@ -288,6 +290,13 @@ void ss_playout_set_clock_map(ss_playout *p, int64_t local_ref_ns, int64_t clust
     atomic_store(&p->clock_local, local_ref_ns);
     atomic_store(&p->clock_cluster, cluster_ref_ns);
     atomic_store(&p->clock_rate_bits, d2b(rate));
+    atomic_store(&p->clock_valid, 1);
+    SEQ_END(p->clock_seq);
+}
+
+void ss_playout_clear_clock_map(ss_playout *p) {
+    SEQ_BEGIN(p->clock_seq);
+    atomic_store(&p->clock_valid, 0);
     SEQ_END(p->clock_seq);
 }
 
@@ -355,10 +364,12 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
         int64_t l = atomic_load(&p->clock_local);
         int64_t c = atomic_load(&p->clock_cluster);
         double r = b2d(atomic_load(&p->clock_rate_bits));
+        int32_t valid = atomic_load(&p->clock_valid);
         if (s1 == atomic_load(&p->clock_seq)) {
             p->last_clock_local = l;
             p->last_clock_cluster = c;
             p->last_clock_rate = r;
+            p->last_clock_valid = valid;
             break;
         }
     }
@@ -390,7 +401,8 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
     float peak = 0.0f;
 
     timeline_anchor a = {0};
-    int have_audio = timeline_read_anchor(p->tl, &a) && a.has && a.npf > 0.0;
+    // Without a clock map there is no telling when any sample is due: stay silent and unlocked.
+    int have_audio = p->last_clock_valid && timeline_read_anchor(p->tl, &a) && a.has && a.npf > 0.0;
 
     if (!have_audio) {
         p->locked = 0;
@@ -473,7 +485,7 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
     atomic_store(&p->stats[STAT_MIXR], d2b(p->mix_r));
 
     // One-shot overlay, positioned in cluster time independently of the music stream.
-    if (atomic_load(&p->overlay_armed)) {
+    if (p->last_clock_valid && atomic_load(&p->overlay_armed)) {
         const int32_t len = atomic_load(&p->overlay_len);
         const double onpf = b2d(atomic_load(&p->overlay_npf_bits));
         const double t0 = (double)(p->last_clock_cluster - atomic_load(&p->overlay_start)) + (double)d_local * rate;

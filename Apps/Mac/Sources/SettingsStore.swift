@@ -28,6 +28,26 @@ final class SettingsStore: @unchecked Sendable {
         set { set("leaderHost", newValue) }
     }
 
+    /// Tells this Mac apart from others on the network; made up once.
+    var nodeID: String {
+        if let id = value("nodeID", String?.none) { return id }
+        let id = UUID().uuidString
+        set("nodeID", id)
+        return id
+    }
+
+    /// The only leader to join when following without a leader host.
+    var savedLeader: LeaderIdentity? {
+        get {
+            guard let id = value("leaderID", String?.none) else { return nil }
+            return LeaderIdentity(id: id, name: value("leaderName", id))
+        }
+        set {
+            set("leaderID", newValue?.id)
+            set("leaderName", newValue?.name)
+        }
+    }
+
     var spatialMode: SpatialMode {
         get { SpatialMode(rawValue: value("spatialMode", SpatialMode.sweetSpot.rawValue)) ?? .sweetSpot }
         set { set("spatialMode", newValue.rawValue) }

@@ -165,7 +165,9 @@ While Mac A is the leader, its other sounds are muted. Only the synced playout i
 
 ### 3. Mac B: the follower
 
-Choose **Follower (B)** and allow Local Network. Mac B finds the leader over Bonjour, and within a few seconds the menu shows the link as connected and playout as locked. If it stays on "searching for leader…", type Mac A's local hostname (from *System Settings › General › Sharing*) into the **Leader host** field.
+Choose **Follower (B)** and allow Local Network. Mac B finds the leader over Bonjour, and within a few seconds the menu shows the link as connected and playout as locked. If several leaders are in range, the menu asks which one to follow.
+
+From then on Mac B follows only that Mac. To pair it with another one, click **Forget** in its menu. If it keeps searching, see [Troubleshooting](#troubleshooting).
 
 ### 4. Play music
 
@@ -210,8 +212,10 @@ Both Macs remember their role and calibration. Open SyncSpeaker on both, in any 
 |---|---|
 | Mac A isn't in the AirPlay list | Check that AirPlay Receiver is on and set to *Anyone on the Same Network*, and that the iPhone is on the same Wi-Fi. |
 | AirPlay connects but nothing plays | Confirm System Audio Recording is allowed, then choose **Off** and **Leader (A)** again. To check capture directly, run `SyncSpeaker.app/Contents/MacOS/SyncSpeaker --capture-test 10 test.wav` while AirPlaying. It reports the peak level it heard. |
-| Mac B keeps searching for the leader | Allow Local Network on both Macs and type Mac A's hostname on Mac B. If the firewall is on, allow incoming connections for SyncSpeaker on Mac A. |
-| On public or guest Wi-Fi | Keep Wi-Fi on and the Macs within about 10 m of each other, and leave **Leader host** empty so Mac B finds Mac A directly. The menu then reads *connected to … (direct Wi-Fi)*. The web remote and the iPhone app still need a network that lets devices reach each other, so play from Music.app on Mac A or open the remote on Mac A itself. |
+| Mac B keeps searching for the leader | Allow Local Network on both Macs. If the firewall is on, allow incoming connections for SyncSpeaker on Mac A. If the menu is searching for the wrong Mac, click **Forget**. On your own Wi-Fi you can also type Mac A's local hostname (from *System Settings › General › Sharing*) into **Leader host** and press Return. Don't do that on public or guest Wi-Fi: Mac B then uses only that address, never the direct link. |
+| On public or guest Wi-Fi | Keep Wi-Fi on and the Macs within about 10 m of each other, and leave **Leader host** empty so Mac B finds Mac A directly. If a host is filled in, clear it and press Return. The menu then reads *connected to … (direct Wi-Fi)*. Mac B moves to normal Wi-Fi by itself once the Macs can reach each other there. The web remote and the iPhone app still need a network that lets devices reach each other, so play from Music.app on Mac A or open the remote on Mac A itself. |
+| Mac B is connected but silent, and says *waiting for the leader's clock* | This normally takes a second. If it stays that way, something blocks UDP port 47811: allow incoming connections for SyncSpeaker in Mac A's firewall. |
+| "Port … is already in use" | Another SyncSpeaker leader is running on this Mac. Quit it, then choose **Leader (A)** again. |
 | Crackles or dropouts | In the remote's **Speakers** tab, raise *Playout latency* to 500 ms. 5 GHz Wi-Fi also helps. |
 | Doubled or echoey sound | AirPlay to Mac A only, then run **Calibrate sync** twice. |
 | Calibration says the chirps are too quiet | Turn both Macs' volume up, keep them within 5 m of each other with nothing in between, and try again somewhere quieter. |
@@ -238,6 +242,7 @@ B=.build/debug/SyncSpeaker
 $B --capture-test 10 out.wav                      # record the system tap to a WAV
 $B --role leader --source tone --volume 0.2       # alternating L/R tone bursts instead of the tap
 $B --role follower --leader-host MacBook.local
+$B --role follower --any-leader                    # forget the saved leader and join the one in range
 ```
 
 A tone leader and a follower can run on the **same** Mac to exercise the full network, clock and playout path.

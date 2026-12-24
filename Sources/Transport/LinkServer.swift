@@ -7,27 +7,35 @@ public final class LinkServer: @unchecked Sendable {
     public struct Peer: Sendable {
         public var hello: NodeHello?
         public var connection: LinkConnection
+        /// Counts up with every connection accepted.
+        var order: Int
     }
 
     public var onControl: (@Sendable (UUID, ControlMessage) -> Void)?
     public var onPeersChanged: (@Sendable () -> Void)?
+    /// Called when the listener stops working after a successful `start`, and with nil when it recovers.
+    public var onProblem: (@Sendable (String?) -> Void)?
 
     private let queue = DispatchQueue(label: "syncspeaker.link.server", qos: .userInteractive)
     private let lock = NSLock()
     private var peers: [UUID: Peer] = [:]
+    private var accepted = 0
     private var listener: NWListener?
 
     public init() {}
 
-    public func start(serviceName: String, httpPort: UInt16, hostName: String) throws {
-        let listener = try NWListener(using: LinkConnection.tcpParameters(), on: NWEndpoint.Port(rawValue: SyncConstants.linkPort)!)
-        let txt = NWTXTRecord(["role": "leader", "http": String(httpPort), "host": hostName])
-        listener.service = NWListener.Service(name: serviceName, type: SyncConstants.bonjourType, txtRecord: txt)
-        listener.newConnectionHandler = { [weak self] connection in
-            self?.accept(connection)
+    /// Returns once the port is bound; throws if it is taken.
+    public func start(serviceName: String, nodeID: String, httpPort: UInt16, hostName: String) throws {
+        listener = try ListenerStartup.start(port: SyncConstants.linkPort, on: queue,
+                                             onProblem: { [onProblem] in onProblem?($0) }) { port in
+            let listener = try NWListener(using: LinkConnection.tcpParameters(), on: port)
+            let txt = NWTXTRecord(["role": "leader", "id": nodeID, "http": String(httpPort), "host": hostName])
+            listener.service = NWListener.Service(name: serviceName, type: SyncConstants.bonjourType, txtRecord: txt)
+            listener.newConnectionHandler = { [weak self] connection in
+                self?.accept(connection)
+            }
+            return listener
         }
-        listener.start(queue: queue)
-        self.listener = listener
     }
 
     public func stop() {
@@ -37,8 +45,9 @@ public final class LinkServer: @unchecked Sendable {
         all.forEach { $0.cancel() }
     }
 
+    /// Oldest connection first.
     public var connectedPeers: [Peer] {
-        lock.withLock { Array(peers.values) }
+        lock.withLock { peers.values.sorted { $0.order < $1.order } }
     }
 
     public func broadcast(_ message: ControlMessage) {
@@ -74,7 +83,10 @@ public final class LinkServer: @unchecked Sendable {
                 self.onPeersChanged?()
             }
         }
-        lock.withLock { peers[link.id] = Peer(hello: nil, connection: link) }
+        lock.withLock {
+            accepted += 1
+            peers[link.id] = Peer(hello: nil, connection: link, order: accepted)
+        }
         link.start()
     }
 }

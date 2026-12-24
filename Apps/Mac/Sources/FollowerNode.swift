@@ -7,17 +7,20 @@ import Transport
 final class FollowerNode: @unchecked Sendable {
     let audio = NodeAudio()
     let name = HostNames.computerName
-    private let nodeID = UUID().uuidString
+    private let nodeID: String
+    private let settings: SettingsStore
     private let link: LinkClient
     private let clock = ClockClient()
     private let lock = NSLock()
     private var timers: [DispatchSourceTimer] = []
-    private(set) var linkState: LinkClient.State = .searching
+    private(set) var linkState: LinkClient.State = .searching(nil, others: [])
     private var clockStats = ClockEstimator.Stats()
 
-    init(leaderHost: String?) {
+    init(settings: SettingsStore, leaderHost: String?) {
+        self.settings = settings
+        nodeID = settings.nodeID
         link = LinkClient(hello: NodeHello(nodeID: nodeID, name: HostNames.computerName, role: .follower),
-                          fixedHost: leaderHost)
+                          fixedHost: leaderHost, savedLeader: settings.savedLeader)
     }
 
     func start() throws {
@@ -25,12 +28,23 @@ final class FollowerNode: @unchecked Sendable {
         let engine = audio.engine
 
         clock.onUpdate = { [weak self] map, stats in
-            engine.setClockMap(localRefNs: map.localRefNs, clusterRefNs: map.clusterRefNs, rate: map.rate)
+            if let map {
+                engine.setClockMap(localRefNs: map.localRefNs, clusterRefNs: map.clusterRefNs, rate: map.rate)
+            } else {
+                engine.clearClockMap()
+            }
             self?.lock.withLock { self?.clockStats = stats }
         }
         link.onLeader = { [weak self] leader in
             guard let self else { return }
-            if let leader { self.clock.start(host: leader.host, interface: leader.interface) } else { self.clock.stop() }
+            if let leader {
+                self.clock.start(host: leader.host, interface: leader.interface, keepingClock: leader.isHandover)
+            } else {
+                self.clock.stop()
+            }
+        }
+        link.onPaired = { [settings] leader in
+            settings.savedLeader = leader
         }
         link.onStateChange = { [weak self] state in
             self?.lock.withLock { self?.linkState = state }
@@ -57,12 +71,17 @@ final class FollowerNode: @unchecked Sendable {
 
     var status: NodeStatus {
         let stats = lock.withLock { clockStats }
+        var playout = audio.engine.stats()
+        // The renderer only knows how well it follows its clock map, not whether that map is still right.
+        if !clock.isSynced { playout.locked = false }
         return NodeStatus(
             nodeID: nodeID, name: name, role: .follower,
             clock: ClockStats(offsetMs: stats.offsetNs / 1e6, jitterMs: stats.jitterNs / 1e6,
                               rttMs: stats.roundTripNs / 1e6, skewPpm: stats.skewPpm, samples: stats.goodSamples),
-            playout: audio.engine.stats())
+            playout: playout)
     }
+
+    var isClockSynced: Bool { clock.isSynced }
 
     private func sendStatus() {
         link.send(.status(status))

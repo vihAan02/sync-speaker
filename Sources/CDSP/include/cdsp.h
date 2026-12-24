@@ -53,14 +53,17 @@ typedef struct ss_playout_stats {
     float peak;             // output peak since the last stats read
     int64_t underruns;
     int64_t resyncs;
-    int32_t locked;         // 1 once playing against a valid anchor
+    int32_t locked;         // 1 once playing against a valid clock map and anchor
 } ss_playout_stats;
 
 ss_playout *ss_playout_create(ss_timeline *tl, int32_t max_frames_per_render, int32_t overlay_capacity_frames);
 void ss_playout_destroy(ss_playout *p);
 
-// Control setters: any thread, lock-free.
+// Control setters: any thread, lock-free (one clock map writer at a time).
+/// The renderer is silent until it has a clock map.
 void ss_playout_set_clock_map(ss_playout *p, int64_t local_ref_ns, int64_t cluster_ref_ns, double rate);
+/// Forgets the clock map: silent again until the next `ss_playout_set_clock_map`.
+void ss_playout_clear_clock_map(ss_playout *p);
 void ss_playout_set_output_latency_ns(ss_playout *p, int64_t ns);
 void ss_playout_set_trim_ns(ss_playout *p, int64_t ns);
 /// Spatial render targets. delay is slew-limited and gains are smoothed on the render thread.
