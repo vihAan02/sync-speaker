@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import simd
 
-/// ARKit world tracking in three steps: scan the room into a map, place the MacBooks by tapping them in the camera
+/// ARKit world tracking in three steps: scan the room into a map, place the speakers by tapping them in the camera
 /// view, then stream the listener's position and facing direction to the leader while they walk around.
 @MainActor
 @Observable
@@ -63,12 +63,8 @@ final class RoomTracker: NSObject {
         tracking == .normal && (mapping == .extending || mapping == .mapped || surfaceArea >= 3)
     }
 
-    var allPlaced: Bool { anchors.count == SpeakerID.allCases.count }
-
-    var anchorSpacing: Float? {
-        guard let a = anchors[.a], let b = anchors[.b] else { return nil }
-        return simd_distance(a.ground, b.ground)
-    }
+    /// Lining speakers up for the listener takes at least two. Speakers without a place still play, just not adjusted.
+    var canListen: Bool { anchors.count > 1 }
 
     func distance(to speaker: SpeakerID) -> Float? {
         anchors[speaker].map { simd_distance($0.ground, position.ground) }
@@ -123,7 +119,7 @@ final class RoomTracker: NSObject {
     }
 
     func startListening() {
-        guard allPlaced else { return }
+        guard canListen else { return }
         phase = .listening
         onMessage?(.spatialMode(.sweetSpot))
         saveRoom()
@@ -131,9 +127,9 @@ final class RoomTracker: NSObject {
 
     // MARK: Speakers
 
-    /// Drops a speaker marker at a point in the room, e.g. where the user tapped the MacBook on screen.
+    /// Drops a speaker marker at a point in the room, e.g. where the user tapped it on screen.
     func placeSpeaker(_ speaker: SpeakerID, at point: SIMD3<Float>) {
-        // Turn the marker's screen toward the phone, the way the real MacBook faces the person placing it.
+        // Turn the marker's screen toward the phone, the way a real speaker faces the person placing it.
         var toPhone = (position - point).ground
         if simd_length(toPhone) < 0.05 { toPhone = -forward }
         var transform = simd_float4x4(simd_quatf(angle: atan2(toPhone.x, toPhone.y), axis: [0, 1, 0]))
@@ -159,8 +155,7 @@ final class RoomTracker: NSObject {
         guard phase != .choose, phase != .relocalizing, Self.isSupported else { return [] }
         sentAnchors = [:]
         var messages: [PhoneMessage] = [.resetRoom]
-        for speaker in SpeakerID.allCases {
-            guard let p = anchors[speaker] else { continue }
+        for (speaker, p) in anchors.sorted(by: { $0.key < $1.key }) {
             messages.append(.anchor(SpeakerAnchor(speaker: speaker, position: p.doubles)))
             sentAnchors[speaker] = p
         }
@@ -228,7 +223,7 @@ final class RoomTracker: NSObject {
                     problem = error.localizedDescription
                 }
             } else {
-                problem = "look around the MacBooks a bit more"
+                problem = "look around the speakers a bit more"
             }
             DispatchQueue.main.async {
                 if let problem {
@@ -257,8 +252,8 @@ final class RoomTracker: NSObject {
         let horizontal = SIMD2(-back.x, -back.z)
         if simd_length(horizontal) > 0.2 { forward = simd_normalize(horizontal) }
 
-        // Poses only mean something to the planner once both speakers are in this session's coordinates.
-        guard phase == .placing || phase == .listening, allPlaced, timestamp - lastSent >= 1.0 / 30, !locked else { return }
+        // Poses only mean something to the planner once two speakers are in this session's coordinates.
+        guard phase == .placing || phase == .listening, canListen, timestamp - lastSent >= 1.0 / 30, !locked else { return }
         lastSent = timestamp
         let state: ListenerPose.Tracking = switch tracking {
         case .normal: .normal
@@ -269,8 +264,8 @@ final class RoomTracker: NSObject {
     }
 
     private func didRelocalize() {
-        phase = allPlaced ? .listening : .placing
-        awaitingRestoredSpeakers = !allPlaced
+        phase = canListen ? .listening : .placing
+        awaitingRestoredSpeakers = !canListen
         roomNotice = "Room restored."
         leaderSync().forEach { onMessage?($0) }
     }
@@ -285,7 +280,7 @@ final class RoomTracker: NSObject {
                 let p = anchor.transform.position
                 if anchors[speaker].map({ simd_distance($0, p) > 0.002 }) ?? true { anchors[speaker] = p }
                 sendAnchor(speaker)
-                if awaitingRestoredSpeakers, phase == .placing, allPlaced {
+                if awaitingRestoredSpeakers, phase == .placing, canListen {
                     awaitingRestoredSpeakers = false
                     phase = .listening
                 }

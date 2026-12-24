@@ -1,17 +1,33 @@
 // Mirrors Sources/SyncSpeaker/Protocol/UIState.swift (Swift Codable JSON).
+import type { Role } from "./roles";
 
-export type SpeakerID = "A" | "B";
+/** A speaker's letter. */
+export type SpeakerID = string;
+
+export type SpeakerKind = "mac" | "phone" | "tablet" | "computer" | "tv" | "speaker";
 
 export interface Point {
   x: number;
   z: number;
 }
 
-export interface NodeState {
-  speaker: SpeakerID;
+export interface Speaker {
+  id: SpeakerID;
+  /** The Mac, phone or TV it belongs to. */
   name: string;
-  role: "leader" | "follower";
+  /** The output it plays on, such as "LG TV". */
+  device?: string;
+  kind: SpeakerKind;
+  /** False for an added output that isn't available right now. */
   connected: boolean;
+  /** An output added to a Mac, which can be removed again. */
+  removable: boolean;
+  /** Picked by the user; missing lets the layout decide. */
+  chosenRole?: Role;
+  /** Frequency range in Hz for the "band" role. */
+  band: number[];
+  level: number;
+  trimMs: number;
   clock: { offsetMs: number; jitterMs: number; rttMs: number; skewPpm: number; samples: number };
   playout: {
     locked: boolean;
@@ -20,22 +36,26 @@ export interface NodeState {
     bufferMs: number;
     delayMs: number;
     gain: number;
-    mixL: number;
-    mixR: number;
     peakDb: number;
     underruns: number;
     resyncs: number;
     outputLatencyMs: number;
     trimMs: number;
   };
-  target: { delaySeconds: number; gain: number; channel: "L" | "R" | "mono" };
+  target: { role: Role; delaySeconds: number; gain: number };
 }
 
 export interface UIState {
   leaderName: string;
-  nodes: NodeState[];
+  /** Where other devices reach this page, best address first. */
+  addresses: string[];
+  speakers: Speaker[];
+  /** TVs, soundbars and other outputs of connected Macs that aren't in use yet. */
+  availableOutputs: { host: string; hostName: string; device: { uid: string; name: string; kind: SpeakerKind } }[];
+  /** Connected devices whose SyncSpeaker is a different version. */
+  outdated: string[];
   room: {
-    speakers: Partial<Record<SpeakerID, Point>>;
+    speakers: Record<SpeakerID, Point>;
     listener?: Point;
     head?: Point;
     forward?: Point;
@@ -46,6 +66,8 @@ export interface UIState {
   };
   spatialMode: "off" | "sweetSpot";
   playoutLatencyMs: number;
+  /** The latency in use: raised above the setting when a speaker needs longer. */
+  effectiveLatencyMs: number;
   masterVolume: number;
   music: {
     running: boolean;
@@ -57,8 +79,8 @@ export interface UIState {
     position?: number;
     volume?: number;
   };
-  capture: { active: boolean; sampleRate: number; levelDb: number; dropped: number; error?: string };
-  calibration: { status: string; message?: string; baselineMeters?: number; residualMs?: number };
+  capture: { active: boolean; sampleRate: number; channels: number; levelDb: number; dropped: number; error?: string };
+  calibration: { status: string; message?: string };
 }
 
 export interface LibraryTrack {
@@ -79,6 +101,11 @@ export interface UICommand {
   action?: string;
   value?: number;
   text?: string;
+  speaker?: SpeakerID;
+  band?: number[];
+  /** For "addOutput". */
+  host?: string;
+  device?: string;
 }
 
 /** Sends a command to the leader. */

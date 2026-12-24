@@ -54,8 +54,37 @@ import Testing
             let b = try #require(MatchedFilter.detect(up: false, in: rec, sampleRate: fs))
             return b.time - a.time
         }
-        let result = Calibration.solve(xA: try x(recA), xB: try x(recB))
+        let result = Calibration.solve(xReference: try x(recA), xOther: try x(recB))
         #expect(abs(result.distanceMeters - distance) < 0.01, "distance \(result.distanceMeters)")
-        #expect(abs(result.bLateBySeconds - (latencyB - latencyA)) < 0.0001, "latency \(result.bLateBySeconds)")
+        #expect(abs(result.lateBySeconds - (latencyB - latencyA)) < 0.0001, "latency \(result.lateBySeconds)")
+    }
+
+    /// A TV 2 m away that plays 120 ms late, heard by the Mac's own microphone.
+    @Test func solvesWithOneMicrophone() throws {
+        let late = 0.12, distance = 2.0
+        let rec = recording(upAt: 0.3, downAt: 0.3 + Calibration.staggerSeconds + late + distance / 343, upGain: 0.4, downGain: 0.1,
+                            noise: 0.01, seed: 5)
+        let up = try #require(MatchedFilter.detect(up: true, in: rec, sampleRate: fs))
+        let down = try #require(MatchedFilter.detect(up: false, in: rec, sampleRate: fs))
+        #expect(abs(Calibration.solve(x: down.time - up.time, extraMeters: distance) - late) < 0.0001)
+    }
+
+    /// A TV across the room is far quieter than the Mac right next to the microphone, whichever chirps first.
+    @Test func hearsAFarSpeakerNextToALoudOne() throws {
+        for (up, down) in [(Float(0.5), Float(0.008)), (0.008, 0.5)] {
+            let rec = recording(upAt: 0.3, downAt: 0.561, upGain: up, downGain: down, noise: 0.004, seed: 6)
+            let hits = try #require(MatchedFilter.detectPair(in: rec, sampleRate: fs))
+            #expect(abs(hits.down.time - hits.up.time - 0.261) < 5e-5, "got \(hits.down.time - hits.up.time)")
+            #expect(min(hits.up.snr, hits.down.snr) > 8)
+        }
+    }
+
+    /// A speaker that is off must not be timed by the other one's chirp.
+    @Test func noticesASilentSpeaker() throws {
+        for (up, down) in [(Float(0.5), Float(0)), (0, 0.5)] {
+            let rec = recording(upAt: 0.3, downAt: 0.55, upGain: up, downGain: down, noise: 0.004, seed: 7)
+            let hits = try #require(MatchedFilter.detectPair(in: rec, sampleRate: fs))
+            #expect(min(hits.up.snr, hits.down.snr) < 8, "got \(hits.up.snr) and \(hits.down.snr)")
+        }
     }
 }

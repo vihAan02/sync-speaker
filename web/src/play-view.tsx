@@ -73,7 +73,7 @@ export function PlayView({ state, send, onOpenLibrary }: { state: UIState; send:
 
       <div data-reveal className="flex items-center gap-3 text-muted-foreground">
         <Volume1 aria-hidden className="size-4 shrink-0" />
-        <Slider min={0} max={1} step={0.01} aria-label="Speaker volume" {...volume} />
+        <Slider min={0} max={1} step={0.01} labels={["Speaker volume"]} {...volume} />
         <Volume2 aria-hidden className="size-4 shrink-0" />
         <span className="num w-8 text-right text-xs">{Math.round(volume.value[0] * 100)}</span>
       </div>

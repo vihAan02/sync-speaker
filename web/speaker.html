@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>SyncSpeaker speaker</title>
+    <!-- Plain CSS and script, without the remote's libraries, so older TV browsers can run it. -->
+    <style>
+      html { color-scheme: dark; background: #0a0a0a; color: #ededed; font: 18px/1.5 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+      body { box-sizing: border-box; min-height: 100vh; margin: 0; padding: 32px 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+      main { width: 100%; max-width: 420px; }
+      h1 { margin: 0 0 8px; font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; }
+      p { margin: 0 0 16px; color: #a1a1a1; }
+      label { display: block; margin: 24px 0 8px; font-size: 15px; color: #a1a1a1; text-align: left; }
+      input, button { box-sizing: border-box; width: 100%; height: 56px; border-radius: 12px; font: inherit; }
+      input { padding: 0 16px; border: 1px solid #3d3d3d; background: #111; color: inherit; }
+      button { margin-top: 16px; border: 0; background: #ededed; color: #0a0a0a; font-weight: 600; cursor: pointer; }
+      button:focus, input:focus { outline: 4px solid #52a8ff; outline-offset: 2px; }
+      a { color: #a1a1a1; }
+      .stop { background: #1f1f1f; color: #ededed; }
+      .letter { display: none; width: 112px; height: 112px; margin: 0 auto 24px; border-radius: 28px; background: #ededed; color: #0a0a0a; font-size: 64px; font-weight: 700; line-height: 112px; }
+      .on .letter { display: block; }
+      .on .setup { display: none; }
+      #status { min-height: 54px; }
+      #detail { margin-top: 20px; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main id="app">
+      <div class="letter" id="letter" aria-hidden="true"></div>
+      <h1 id="title">Use this device as a speaker</h1>
+      <p id="status" role="status">It plays in step with your Mac and the other speakers.</p>
+      <div class="setup">
+        <label for="name">Name</label>
+        <input id="name" autocomplete="off" maxlength="40" />
+      </div>
+      <button id="toggle" autofocus>Start</button>
+      <p id="detail"></p>
+      <p><a href="/">Open the remote</a></p>
+    </main>
+    <script type="module" src="/src/speaker.ts"></script>
+  </body>
+</html>

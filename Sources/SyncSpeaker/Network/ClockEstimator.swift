@@ -3,6 +3,17 @@ import Foundation
 enum HostClock {
     /// Monotonic nanoseconds on the same timebase as Core Audio host time.
     static func nowNs() -> Int64 { Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) }
+
+    /// Nanoseconds for a Core Audio host time.
+    static func ns(hostTime: UInt64) -> Int64 {
+        Int64(hostTime * UInt64(timebase.numer) / UInt64(timebase.denom))
+    }
+
+    private static let timebase = {
+        var info = mach_timebase_info()
+        mach_timebase_info(&info)
+        return info
+    }()
 }
 
 /// Maps local host time to cluster (leader) time: `cluster = clusterRef + (local - localRef) * rate`.

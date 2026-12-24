@@ -186,9 +186,11 @@ pre code { background: none; padding: 0; }
     <div class="label">Setup guide</div>
     <nav aria-label="Sections">
       <a href="#before">Before you start</a>
-      <a href="#install">Install on both Macs</a>
+      <a href="#install">Install on your Macs</a>
       <a href="#leader">Turn on Mac A</a>
-      <a href="#follower">Turn on Mac B</a>
+      <a href="#follower">Turn on the other Macs</a>
+      <a href="#speakers">Add a TV, soundbar or phone</a>
+      <a href="#roles">Choose what each one plays</a>
       <a href="#play">Play music</a>
       <a href="#calibrate">Calibrate sync</a>
       <a href="#iphone">Follow me with iPhone</a>
@@ -200,16 +202,17 @@ pre code { background: none; padding: 0; }
   <main>
     <header class="intro">
       <p class="eyebrow">SyncSpeaker · v0.1</p>
-      <h1>Set up two MacBooks as one speaker</h1>
+      <h1>Set up your devices as one speaker system</h1>
       <p class="lede">
-        About 15 minutes the first time. One MacBook becomes <strong>Speaker A</strong> (the leader that receives your music),
-        the other becomes <strong>Speaker B</strong> (the follower). Your iPhone sends the music and, optionally, tells the
-        speakers where you're sitting.
+        About 15 minutes the first time. One Mac becomes <strong>speaker A</strong>, the leader that receives your music.
+        Other Macs, a TV, a soundbar, phones and tablets join it and play in step: two for stereo, up to seven for 7.1 surround.
+        Your iPhone can also tell the speakers where you're sitting.
       </p>
       <div class="devices">
         <span class="chip a">Mac A · leader</span>
-        <span class="chip b">Mac B · follower</span>
-        <span class="chip phone">iPhone</span>
+        <span class="chip b">other Macs · followers</span>
+        <span class="chip both">TV or soundbar</span>
+        <span class="chip phone">phone or tablet</span>
       </div>
     </header>
 
@@ -220,23 +223,23 @@ pre code { background: none; padding: 0; }
       <div class="split">
         <div class="panel">
           <h3>You need</h3>
-          <p>Two MacBooks on macOS 15 or later with Wi-Fi turned on. They don't need to share a network: on public or guest Wi-Fi that blocks devices from reaching each other, they talk directly over peer-to-peer Wi-Fi, like AirDrop.</p>
+          <p>A Mac on macOS 15 or later with Wi-Fi turned on, and at least one more speaker. Macs don't need to share a network: on public or guest Wi-Fi that blocks devices from reaching each other, they talk directly over peer-to-peer Wi-Fi, like AirDrop. Phones and TV browsers do need the same Wi-Fi.</p>
         </div>
         <div class="panel">
-          <h3>Place the MacBooks</h3>
-          <p>1.5–3 m apart, lids open, facing where you'll sit. Set both Macs' system volume to the same level.</p>
+          <h3>Place the speakers</h3>
+          <p>For stereo, two Macs 1.5–3 m apart, lids open, facing where you'll sit. For surround, put the others beside and behind you. Set every Mac's system volume to the same level.</p>
         </div>
       </div>
     </section>
 
     <section id="install">
       <header>
-        <h2>Install on both Macs</h2>
-        <p>Build the app once, then copy it to each MacBook.</p>
+        <h2>Install on your Macs</h2>
+        <p>Build the app once, then copy it to each Mac. They all need the same version.</p>
       </header>
       <ol class="steps">
         <li><div class="step">
-          <div class="step-head"><h3>Build the app</h3><span class="chip both">either Mac</span></div>
+          <div class="step-head"><h3>Build the app</h3><span class="chip both">any Mac</span></div>
           <p>In Terminal, download the project and build it:</p>
           <pre><code>git clone https://github.com/vihAan02/sync-speaker.git
 cd sync-speaker
@@ -244,11 +247,11 @@ scripts/build-app.sh</code></pre>
           <p class="caption">This creates <code>build/SyncSpeaker.app</code>. It needs Node and the Xcode Command Line Tools.</p>
         </div></li>
         <li><div class="step">
-          <div class="step-head"><h3>Copy it to Applications on both Macs</h3><span class="chip a">Mac A</span><span class="chip b">Mac B</span></div>
+          <div class="step-head"><h3>Copy it to Applications</h3><span class="chip both">every Mac</span></div>
           <p>AirDrop or copy <code>SyncSpeaker.app</code> into each Mac's Applications folder.</p>
         </div></li>
         <li><div class="step">
-          <div class="step-head"><h3>Open it the first time</h3><span class="chip a">Mac A</span><span class="chip b">Mac B</span></div>
+          <div class="step-head"><h3>Open it the first time</h3><span class="chip both">every Mac</span></div>
           <p>
             If macOS says the app can't be opened, Control-click it and choose <span class="path">Open</span>, or go to
             <span class="path">System Settings<i>›</i>Privacy &amp; Security</span> and click <span class="path">Open Anyway</span>.
@@ -261,7 +264,7 @@ scripts/build-app.sh</code></pre>
     <section id="leader">
       <header>
         <h2>Turn on Mac A, the leader</h2>
-        <p>Mac A receives the music, keeps time for both speakers, and hosts the remote control page.</p>
+        <p>Mac A receives the music, keeps time for all speakers, and hosts the remote control page.</p>
       </header>
       <ol class="steps">
         <li><div class="step">
@@ -273,31 +276,30 @@ scripts/build-app.sh</code></pre>
           </p>
         </div></li>
         <li><div class="step">
-          <div class="step-head"><h3>Choose Leader (A)</h3><span class="chip a">Mac A</span></div>
-          <p>Click the speaker icon in the menu bar and select <span class="path">Leader (A)</span>.</p>
+          <div class="step-head"><h3>Choose Leader</h3><span class="chip a">Mac A</span></div>
+          <p>Click the speaker icon in the menu bar and select <span class="path">Leader</span>.</p>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>Allow the permission prompts</h3><span class="chip a">Mac A</span></div>
           <ul>
             <li><strong>System Audio Recording:</strong> lets SyncSpeaker pick up AirPlay and Music.app audio.</li>
-            <li><strong>Local Network:</strong> lets it talk to Mac B and your phone.</li>
+            <li><strong>Local Network:</strong> lets it talk to the other speakers and your phone.</li>
           </ul>
           <p class="caption">
             Missed a prompt? Turn it on in <span class="path">System Settings<i>›</i>Privacy &amp; Security<i>›</i>Screen &amp; System Audio Recording</span>,
-            then in the menu select <span class="path">Off</span> and <span class="path">Leader (A)</span> again.
+            then in the menu select <span class="path">Off</span> and <span class="path">Leader</span> again.
           </p>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>Check the menu</h3><span class="chip a">Mac A</span></div>
           <div class="menu" role="img" aria-label="Example of the leader menu">
             <div class="title">SyncSpeaker</div>
-            <div class="seg"><span>Off</span><span class="on">Leader (A)</span><span>Follower (B)</span></div>
-            <div>Output: MacBook Pro Speakers · buffer 243 ms</div>
-            <div class="ok">Capture: 48000 Hz · level −120 dB</div>
-            <div>Follower: not connected</div>
+            <div class="seg"><span>Off</span><span class="on">Leader</span><span>Follower</span></div>
+            <div class="ok">Capture: 48000 Hz, 2 channels · level -120 dB</div>
+            <div>A MacBook Pro (MacBook Pro Speakers): Stereo · waiting · underruns 0</div>
           </div>
           <p class="caption">
-            Example only. "Capture: 48000 Hz" means Mac A is ready. "Follower: not connected" is normal until Mac B is on.
+            Example only. "Capture: 48000 Hz" means Mac A is ready. Other speakers appear below it as they join.
             Other sounds on Mac A are muted while it's a leader; that's expected.
           </p>
         </div></li>
@@ -306,29 +308,29 @@ scripts/build-app.sh</code></pre>
 
     <section id="follower">
       <header>
-        <h2>Turn on Mac B, the follower</h2>
-        <p>Mac B finds Mac A on the network by itself and plays in sync with it.</p>
+        <h2>Turn on the other Macs, the followers</h2>
+        <p>Do this on each one. A follower finds Mac A by itself and plays in sync with it. The first becomes speaker B, the next C, and so on.</p>
       </header>
       <ol class="steps">
         <li><div class="step">
-          <div class="step-head"><h3>Choose Follower (B)</h3><span class="chip b">Mac B</span></div>
-          <p>Click the speaker icon and select <span class="path">Follower (B)</span>. Leave the <em>Leader host</em> field blank. Allow <strong>Local Network</strong> when asked.</p>
+          <div class="step-head"><h3>Choose Follower</h3><span class="chip b">other Macs</span></div>
+          <p>Click the speaker icon and select <span class="path">Follower</span>. Leave the <em>Leader host</em> field blank. Allow <strong>Local Network</strong> when asked.</p>
         </div></li>
         <li><div class="step">
-          <div class="step-head"><h3>Wait for "connected"</h3><span class="chip b">Mac B</span></div>
+          <div class="step-head"><h3>Wait for "connected"</h3><span class="chip b">other Macs</span></div>
           <div class="menu" role="img" aria-label="Example of the follower menu">
             <div class="title">SyncSpeaker</div>
-            <div class="seg"><span>Off</span><span>Leader (A)</span><span class="on">Follower (B)</span></div>
+            <div class="seg"><span>Off</span><span>Leader</span><span class="on">Follower</span></div>
             <div class="ok">Link: connected to MacBook Pro</div>
-            <div>Clock: offset 0.009 ms · jitter 0.007 ms · rtt 3.1 ms</div>
-            <div class="ok">Playout: locked · err 0.000 ms · buffer 242 ms · underruns 0</div>
+            <div>Clock: offset 0.009 ms · jitter 0.007 ms · rtt 3.1 ms · 1.2 ppm</div>
+            <div class="ok">MacBook Air Speakers: locked · err 0.004 ms · 2 ppm · buffer 242 ms · underruns 0</div>
           </div>
-          <p class="caption">Example only. Within a few seconds the link says <em>connected</em> and playout says <em>locked</em>.</p>
+          <p class="caption">Example only. Within a few seconds the link says <em>connected</em> and the speakers say <em>locked</em>.</p>
         </div></li>
         <li><div class="step">
-          <div class="step-head"><h3>If it stays on "searching for leader…"</h3><span class="chip b">Mac B</span></div>
+          <div class="step-head"><h3>If it stays on "searching for leader…"</h3><span class="chip b">other Macs</span></div>
           <p>
-            Type Mac A's network name in the <em>Leader host</em> field and press Return, then select Follower (B) again.
+            Type Mac A's network name in the <em>Leader host</em> field and press Return, then select Follower again.
             Find the name on Mac A in <span class="path">System Settings<i>›</i>General<i>›</i>Sharing</span>, under
             <em>Local hostname</em>, for example <code>MacBook-Pro.local</code>.
           </p>
@@ -336,16 +338,64 @@ scripts/build-app.sh</code></pre>
       </ol>
     </section>
 
+    <section id="speakers">
+      <header>
+        <h2>Add a TV, soundbar or phone</h2>
+        <p>Optional. Open the remote (<span class="path">Open Web UI</span> in Mac A's menu) and go to the <span class="path">Speakers</span> tab. Everything is under <em>Add a speaker</em>.</p>
+      </header>
+      <div class="split">
+        <div class="panel">
+          <h3>TV or soundbar</h3>
+          <p>Connect it to any of your Macs with HDMI, USB or Bluetooth. It appears in the list. Tap <span class="path">Add</span>.</p>
+          <p class="caption">Works for any speaker you can pick in <span class="path">System Settings<i>›</i>Sound<i>›</i>Output</span>.</p>
+        </div>
+        <div class="panel">
+          <h3>Phone, tablet or smart TV browser</h3>
+          <p>Scan the QR code, or open <code>http://&lt;Mac A's local hostname&gt;:8080/speaker</code> on it. Press <span class="path">Start</span>.</p>
+          <p class="caption">Keep the page open and the screen on.</p>
+        </div>
+        <div class="panel">
+          <h3>iPhone app</h3>
+          <p>Open its <span class="path">Speaker</span> tab and tap <span class="path">Start</span>.</p>
+          <p class="caption">Keeps playing with the screen locked.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="roles">
+      <header>
+        <h2>Choose what each one plays</h2>
+        <p>SyncSpeaker picks a layout from what is there. To change it, set <span class="path">Plays</span> on a speaker in the <span class="path">Speakers</span> tab.</p>
+      </header>
+      <dl class="healthy">
+        <div><dt>Two speakers</dt><dd>front left, front right</dd></div>
+        <div><dt>Seven speakers <small>7.1 surround; the front pair also plays the bass channel</small></dt><dd>front, side, back + center</dd></div>
+        <div><dt>A TV or soundbar and one Mac</dt><dd>TV: everything · Mac: effects</dd></div>
+        <div><dt>A TV or soundbar and two Macs</dt><dd>TV: everything · Macs: sides</dd></div>
+      </dl>
+      <div class="split">
+        <div class="panel">
+          <h3>Sound effects only</h3>
+          <p>Lets through sudden sounds such as hits, clicks and explosions, like the speaker in a PS5 controller. Put that Mac close to you.</p>
+        </div>
+        <div class="panel">
+          <h3>Chosen frequencies</h3>
+          <p>Plays only the range you set. Start from <em>Bass</em>, <em>Voice</em> or <em>Treble</em>, then drag the ends.</p>
+        </div>
+      </div>
+      <p class="note"><strong>True 7.1.</strong> A Mac normally hands over stereo, and SyncSpeaker makes the surround channels from it. For films and games with a real 7.1 soundtrack, install BlackHole 16ch, set it to 7.1 in Audio MIDI Setup, and choose it as Mac A's sound output.</p>
+    </section>
+
     <section id="play">
       <header>
         <h2>Play music</h2>
-        <p>Use whichever is easier. Both come out of both MacBooks.</p>
+        <p>Use whichever is easier. Both come out of every speaker.</p>
       </header>
       <div class="split">
         <div class="panel">
           <span class="chip phone" style="justify-self:start">iPhone</span>
           <h3>AirPlay from Apple Music</h3>
-          <p>Start a song, tap the <strong>AirPlay</strong> button in the player, and choose <strong>Mac A's name</strong>. AirPlay only to Mac A, never to Mac B.</p>
+          <p>Start a song, tap the <strong>AirPlay</strong> button in the player, and choose <strong>Mac A's name</strong>. AirPlay only to Mac A, never to the other speakers.</p>
           <p class="caption">Sound starts about 2 seconds after you press play. AirPlay adds that delay.</p>
         </div>
         <div class="panel">
@@ -360,20 +410,20 @@ scripts/build-app.sh</code></pre>
     <section id="calibrate">
       <header>
         <h2>Calibrate sync</h2>
-        <p>Each MacBook plays a short chirp while both listen. SyncSpeaker then measures the gap between them and fixes any leftover timing offset. Do this once after placing the Macs, and again if you move them.</p>
+        <p>Each speaker connected to a Mac plays a short chirp while the Macs listen. SyncSpeaker then measures how late each one is and fixes it. Do this once after placing the speakers, and again if you move them or add one. Phones and browsers aren't measured; adjust their <em>Timing</em> by ear.</p>
       </header>
       <ol class="steps">
         <li><div class="step">
           <div class="step-head"><h3>Make the room quiet</h3><span class="chip both">room</span></div>
-          <p>Music is ducked automatically during the test. Turn off fans, TVs, and conversations for 3 seconds.</p>
+          <p>The music is muted during the test. Turn off fans and stop talking for a few seconds per speaker.</p>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>Run it from the remote</h3><span class="chip phone">remote</span></div>
-          <p>Open the <span class="path">Speakers</span> tab and tap <span class="path">Calibrate sync</span>. Both Macs ask for <strong>Microphone</strong> access the first time. Allow it, and run again if the first attempt fails.</p>
+          <p>Open the <span class="path">Speakers</span> tab and tap <span class="path">Calibrate</span>. Each Mac asks for <strong>Microphone</strong> access the first time. Allow it, and run again if the first attempt fails.</p>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>Run it a second time to confirm</h3><span class="chip phone">remote</span></div>
-          <p>The first run corrects the offset. The second run should report a <strong>measured offset under 0.5 ms</strong> and roughly the spacing you'd get with a tape measure.</p>
+          <p>The first run corrects each speaker's offset. After the second, no speaker's <em>Timing</em> should move by more than <strong>0.5 ms</strong>.</p>
         </div></li>
       </ol>
     </section>
@@ -381,9 +431,9 @@ scripts/build-app.sh</code></pre>
     <section id="iphone">
       <header>
         <h2>Follow me with iPhone</h2>
-        <p>Optional. The SyncSpeaker iPhone app tells the speakers where you are, so the sound stays centered on you as you move. Without it, set <span class="path">Room<i>›</i>Spatial mode</span> to <em>Off</em> and sit between the Macs.</p>
+        <p>Optional. The SyncSpeaker iPhone app tells the speakers where you are, so the sound stays centered on you as you move. Without it, set <span class="path">Room<i>›</i>Spatial mode</span> to <em>Off</em> and sit in the middle.</p>
       </header>
-      <p class="note"><strong>Needs Xcode.</strong> The iPhone app is installed from Xcode (<code>Apps/Phone</code>, see the README).</p>
+      <p class="note"><strong>Needs Xcode.</strong> The iPhone app is installed from Xcode (<code>Apps/Phone</code>, see the README). After updating SyncSpeaker, run <code>xcodegen</code> there again.</p>
       <ol class="steps">
         <li><div class="step">
           <div class="step-head"><h3>Open the app and connect</h3><span class="chip phone">iPhone</span></div>
@@ -391,19 +441,19 @@ scripts/build-app.sh</code></pre>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>Scan the room</h3><span class="chip phone">iPhone</span></div>
-          <p>Sweep the phone slowly over the floor, walls and desks, including both MacBooks. On iPhones with LiDAR a colored mesh shows what's mapped: green floor, blue walls, orange tables. When the meter fills, tap <span class="path">Done, place MacBooks</span>.</p>
+          <p>Sweep the phone slowly over the floor, walls and desks, including your speakers. On iPhones with LiDAR a colored mesh shows what's mapped: green floor, blue walls, orange tables. When the meter fills, tap <span class="path">Done, place speakers</span>.</p>
         </div></li>
         <li><div class="step">
-          <div class="step-head"><h3>Tap each MacBook</h3><span class="chip phone">iPhone</span><span class="chip a">Mac A</span><span class="chip b">Mac B</span></div>
-          <p>Point the camera at Mac A and tap it on screen. A virtual MacBook appears on that spot. Then tap Mac B. To move one, tap its marker and tap the right spot. For the most accurate position, hold the phone against the Mac and choose <span class="path">⋯<i>›</i>Use phone position</span>.</p>
+          <div class="step-head"><h3>Tap each speaker</h3><span class="chip phone">iPhone</span></div>
+          <p>Point the camera at speaker A and tap it on screen. A marker appears on that spot. Then tap the next one; two are enough to start. To move one, tap its marker and tap the right spot. For the most accurate position, hold the phone against the speaker and choose <span class="path">⋯<i>›</i>Use phone position</span>.</p>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>Walk around and listen</h3><span class="chip phone">iPhone</span></div>
-          <p>Tap <span class="path">Start listening</span>. Each MacBook shows how far away you are, its delay and level, and whether it's playing left or right. Turn <span class="path">Follow me</span> off and on to hear the difference. To stay in one seat, set the phone down there and turn on <span class="path">Lock spot</span>.</p>
+          <p>Tap <span class="path">Start listening</span>. Each speaker shows how far away you are, its delay and level, and what it plays. Turn <span class="path">Follow me</span> off and on to hear the difference. To stay in one seat, set the phone down there and turn on <span class="path">Lock spot</span>.</p>
         </div></li>
         <li><div class="step">
           <div class="step-head"><h3>Next time</h3><span class="chip phone">iPhone</span></div>
-          <p>The room is saved on the phone. Choose <span class="path">Restore saved room</span> and point at the MacBooks to skip scanning, as long as they haven't moved.</p>
+          <p>The room is saved on the phone. Choose <span class="path">Restore saved room</span> and point at the speakers to skip scanning, as long as they haven't moved.</p>
         </div></li>
       </ol>
     </section>
@@ -411,13 +461,13 @@ scripts/build-app.sh</code></pre>
     <section id="everyday">
       <header>
         <h2>Every day after</h2>
-        <p>Both Macs remember their role and calibration.</p>
+        <p>Every Mac remembers its role, and Mac A remembers each speaker's settings and calibration.</p>
       </header>
       <div class="split">
         <div class="panel">
           <h3>Turn on</h3>
-          <p>Open SyncSpeaker on both Macs, in any order. Mac B reconnects on its own. Then AirPlay to Mac A.</p>
-          <p class="caption">To start automatically, add SyncSpeaker in <span class="path">System Settings<i>›</i>General<i>›</i>Login Items</span> on both.</p>
+          <p>Open SyncSpeaker on every Mac, in any order. The others reconnect on their own. Then AirPlay to Mac A.</p>
+          <p class="caption">To start automatically, add SyncSpeaker in <span class="path">System Settings<i>›</i>General<i>›</i>Login Items</span> on each.</p>
         </div>
         <div class="panel">
           <h3>Turn off</h3>
@@ -425,10 +475,10 @@ scripts/build-app.sh</code></pre>
         </div>
       </div>
       <dl class="healthy">
-        <div><dt>Sync error <small>Speakers tab, per Mac</small></dt><dd>under 1 ms</dd></div>
-        <div><dt>Clock jitter <small>Mac B</small></dt><dd>under 0.5 ms</dd></div>
+        <div><dt>Sync error <small>Speakers tab, per speaker</small></dt><dd>under 1 ms</dd></div>
+        <div><dt>Clock jitter <small>other Macs</small></dt><dd>under 0.5 ms</dd></div>
         <div><dt>Underruns <small>should stay the same number</small></dt><dd>not climbing</dd></div>
-        <div><dt>Calibration offset <small>second run</small></dt><dd>under 0.5 ms</dd></div>
+        <div><dt>Change in Timing <small>second calibration</small></dt><dd>under 0.5 ms</dd></div>
       </dl>
     </section>
 
@@ -443,15 +493,23 @@ scripts/build-app.sh</code></pre>
         </div>
         <div class="fix">
           <h3>AirPlay connects but nothing plays, and the level meter stays empty</h3>
-          <p>Confirm System Audio Recording is allowed for SyncSpeaker, then select Off and Leader (A) again. If it's still silent, run <code>SyncSpeaker.app/Contents/MacOS/SyncSpeaker --capture-test 10 test.wav</code> in Terminal while AirPlaying. It reports the peak level it heard; silence means the audio isn't reaching SyncSpeaker.</p>
+          <p>Confirm System Audio Recording is allowed for SyncSpeaker, then select Off and Leader again. If it's still silent, run <code>SyncSpeaker.app/Contents/MacOS/SyncSpeaker --capture-test 10 test.wav</code> in Terminal while AirPlaying. It reports the peak level it heard; silence means the audio isn't reaching SyncSpeaker.</p>
         </div>
         <div class="fix">
           <h3>"Capture: off" with an error in the menu</h3>
           <p>The audio permission was denied. Turn it on in <span class="path">Privacy &amp; Security<i>›</i>Screen &amp; System Audio Recording</span>. Rebuilding the app can reset this permission.</p>
         </div>
         <div class="fix">
-          <h3>Mac B keeps searching for the leader</h3>
-          <p>Allow SyncSpeaker in <span class="path">Privacy &amp; Security<i>›</i>Local Network</span> on both Macs, type Mac A's hostname on Mac B, and if the firewall is on, allow incoming connections for SyncSpeaker on Mac A.</p>
+          <h3>A Mac keeps searching for the leader</h3>
+          <p>Allow SyncSpeaker in <span class="path">Privacy &amp; Security<i>›</i>Local Network</span> on both Macs, type Mac A's hostname on the follower, and if the firewall is on, allow incoming connections for SyncSpeaker on Mac A.</p>
+        </div>
+        <div class="fix">
+          <h3>"… can't play along yet"</h3>
+          <p>That Mac runs an older SyncSpeaker. Install the same version there as on Mac A.</p>
+        </div>
+        <div class="fix">
+          <h3>A phone or TV browser goes silent</h3>
+          <p>Keep the speaker page open and the screen on. On an iPhone, the app's <span class="path">Speaker</span> tab also plays while locked.</p>
         </div>
         <div class="fix">
           <h3>Crackles, dropouts, or underruns going up</h3>
@@ -459,15 +517,15 @@ scripts/build-app.sh</code></pre>
         </div>
         <div class="fix">
           <h3>Sound is doubled or echoey</h3>
-          <p>You're probably AirPlaying to both Macs. AirPlay to Mac A only. If it persists, run Calibrate sync twice.</p>
+          <p>You're probably AirPlaying to more than one device. AirPlay to Mac A only. If it persists, calibrate twice.</p>
         </div>
         <div class="fix">
           <h3>Calibration says "chirps too quiet" or "implausible result"</h3>
-          <p>Turn both Macs' volume up, keep them under 5 m apart with nothing between them, and try again in a quieter moment.</p>
+          <p>Turn the speakers up, keep them under 5 m apart with nothing between them, and try again in a quieter moment.</p>
         </div>
         <div class="fix">
           <h3>The map in the Room tab looks wrong</h3>
-          <p>In the iPhone app, tap <span class="path">Move MacBooks</span> and tap each Mac again, or <span class="path">New scan</span> to start over. ARKit drifts over long sessions.</p>
+          <p>In the iPhone app, tap <span class="path">Move speakers</span> and tap each one again, or <span class="path">New scan</span> to start over. ARKit drifts over long sessions.</p>
         </div>
       </div>
     </section>

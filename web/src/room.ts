@@ -1,14 +1,15 @@
 import { gainDb } from "./format";
-import type { Point, SpeakerID, UIState } from "./types";
+import { roleCodes } from "./roles";
+import type { Point, UIState } from "./types";
 
-/** Points on the map, already smoothed by the caller, as `<A | B | head | phone | forward>.<x | z>`. */
+/** Points on the map, already smoothed by the caller, as `<speaker letter | head | phone | forward>.<x | z>`. */
 export type Positions = Record<string, number>;
 
 const SANS = '"Geist Variable", ui-sans-serif, system-ui, sans-serif';
 const MONO = '"Geist Mono Variable", ui-monospace, Menlo, monospace';
 
 /** Top-down room map: speakers, listener, facing direction, and each speaker's delay and gain. */
-export function drawRoom(canvas: HTMLCanvasElement, { nodes, room, spatialMode }: UIState, positions: Positions) {
+export function drawRoom(canvas: HTMLCanvasElement, { speakers: all, room, spatialMode }: UIState, positions: Positions) {
   const dpr = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -22,9 +23,9 @@ export function drawRoom(canvas: HTMLCanvasElement, { nodes, room, spatialMode }
 
   const at = (key: string): Point | undefined =>
     positions[`${key}.x`] == null ? undefined : { x: positions[`${key}.x`], z: positions[`${key}.z`] };
-  const speakers = (["A", "B"] as SpeakerID[]).flatMap((id) => {
-    const p = at(id);
-    return p ? [{ id, p, node: nodes.find((n) => n.speaker === id) }] : [];
+  const speakers = all.flatMap((speaker) => {
+    const p = at(speaker.id);
+    return p ? [{ ...speaker, p }] : [];
   });
   const head = at("head");
   const phone = at("phone");
@@ -102,24 +103,24 @@ export function drawRoom(canvas: HTMLCanvasElement, { nodes, room, spatialMode }
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  for (const { id, p, node } of speakers) {
+  for (const { id, p, connected, target } of speakers) {
     const s = toScreen(p);
-    const text = node?.connected ? `${id} · ${node.target.channel}` : id;
+    const text = connected ? `${id} · ${roleCodes[target.role]}` : id;
     ctx.font = `600 12px ${MONO}`;
-    plate(s.x, s.y, Math.max(32, ctx.measureText(text).width + 18), 26, 6, node?.connected ? ink : surface);
-    if (!node?.connected) {
-      // Position known, but no Mac connected there.
+    plate(s.x, s.y, Math.max(32, ctx.measureText(text).width + 18), 26, 6, connected ? ink : surface);
+    if (!connected) {
+      // Position known, but nothing connected there.
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = muted;
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    ctx.fillStyle = node?.connected ? surface : muted;
+    ctx.fillStyle = connected ? surface : muted;
     ctx.fillText(text, s.x, s.y + 0.5);
-    if (node?.connected) {
+    if (connected) {
       ctx.font = `400 11px ${MONO}`;
-      label(`${(node.target.delaySeconds * 1000).toFixed(1)} ms · ${gainDb(node.target.gain)}`, s.x, s.y + 28);
+      label(`${(target.delaySeconds * 1000).toFixed(1)} ms · ${gainDb(target.gain)}`, s.x, s.y + 28);
     }
   }
 

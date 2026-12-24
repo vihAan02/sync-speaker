@@ -10,10 +10,11 @@ struct RoomOverlay: Equatable {
     var showMap = true
     var following = true
     /// Live render targets from the leader, when connected.
-    var speakers: [SpeakerID: SpeakerRender] = [:]
+    var renders: [SpeakerID: SpeakerRender] = [:]
+    var kinds: [SpeakerID: SpeakerKind] = [:]
 }
 
-/// Camera view with the reconstructed room, the MacBook markers and the sound paths to the listener.
+/// Camera view with the reconstructed room, the speaker markers and the sound paths to the listener.
 struct ARRoomView: UIViewRepresentable {
     enum Tap {
         case surface(SIMD3<Float>)

@@ -2,7 +2,7 @@ import Foundation
 
 // Usage:
 //   SyncSpeaker                                       menu-bar app (role chosen in the menu)
-//   SyncSpeaker --role leader [--source tap|tone] [--web-root DIR] [--volume 0...1]
+//   SyncSpeaker --role leader [--source tap|tone|tone71] [--web-root DIR] [--volume 0...1]
 //   SyncSpeaker --role follower [--leader-host HOST]
 //   SyncSpeaker --capture-test SECONDS OUT.wav        record the system tap to a WAV (diagnostic)
 

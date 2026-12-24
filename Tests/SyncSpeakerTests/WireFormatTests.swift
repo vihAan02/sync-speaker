@@ -19,12 +19,46 @@ import Testing
         #expect(ClockPacket.decode(packet.encoded()) == packet)
     }
 
-    @Test func controlMessagesUseReadableJSON() throws {
-        let command = ControlMessage.calibrate(CalibrationCommand(
-            id: 3, recordStartClusterNs: 10, recordSeconds: 1.2, chirpStartClusterNs: [.a: 100, .b: 200]))
-        let json = String(decoding: try JSONEncoder().encode(command), as: UTF8.self)
-        #expect(json.contains("\"A\":100"))
-        #expect(try JSONDecoder().decode(ControlMessage.self, from: Data(json.utf8)) == command)
+    @Test func surroundChunkCarriesOnlyTheChannelsAsked() throws {
+        let header = AudioChunkHeader(sampleRate: 48_000, channels: 8, epoch: 1, frameIndex: 0, ptsNs: 0, nsPerFrame: 20833)
+        let samples = (0..<16).map { Float($0) / 16 } // two frames
+        let data = samples.withUnsafeBufferPointer { header.encode($0, mask: 0b0010_0100) }
+        #expect(data.count == AudioChunkHeader.size + 2 * 2 * 2)
+        let (decoded, out) = try #require(AudioChunkHeader.decode(data))
+        #expect(decoded == header && out.count == 16)
+        for (index, value) in out.enumerated() {
+            let expected = [2, 5].contains(index % 8) ? samples[index] : 0
+            #expect(abs(value - expected) < 1e-4)
+        }
+        #expect(AudioChunkHeader.decode(data.dropLast()) == nil)
+        let silent = samples.withUnsafeBufferPointer { header.encode($0, mask: 0) }
+        #expect(try #require(AudioChunkHeader.decode(silent)).samples.isEmpty)
+    }
+
+    @Test func controlMessagesRoundTrip() throws {
+        let plan = OutputPlan(output: "main", render: SpeakerRender(role: .sideLeft, lowHz: 200), volume: 0.5, trimSeconds: 0.01)
+        for message in [ControlMessage.play([plan]), .chirp(ChirpCommand(output: "main", up: true, startClusterNs: 5))] {
+            #expect(try JSONDecoder().decode(ControlMessage.self, from: JSONEncoder().encode(message)) == message)
+        }
+    }
+
+    /// Followers from before version 2 still introduce themselves, so the leader can ask for an update.
+    @Test func olderHelloIsUnderstood() throws {
+        let json = #"{"hello":{"_0":{"nodeID":"x","name":"Old Mac","role":"follower","version":1}}}"#
+        let message = try JSONDecoder().decode(ControlMessage.self, from: Data(json.utf8))
+        #expect(message == .hello(NodeHello(nodeID: "x", name: "Old Mac", version: 1)))
+    }
+
+    /// The speaker page builds and reads these by hand (web/src/speaker.ts).
+    @Test func browserMessageShape() throws {
+        func decode(_ json: String) throws -> BrowserMessage { try JSONDecoder().decode(BrowserMessage.self, from: Data(json.utf8)) }
+        #expect(try decode(#"{"ping":{"t1":12.5}}"#) == .ping(t1: 12.5))
+        #expect(try decode(#"{"hello":{"_0":{"nodeID":"x","name":"TV","kind":"tv","version":2}}}"#)
+            == .hello(NodeHello(nodeID: "x", name: "TV", kind: .tv)))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        #expect(String(decoding: try encoder.encode(BrowserMessage.pong(t1: 1, t2: 2, t3: 3)), as: UTF8.self)
+            == #"{"pong":{"t1":1,"t2":2,"t3":3}}"#)
     }
 
     @Test func linkFramePrefix() {

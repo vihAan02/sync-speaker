@@ -77,19 +77,68 @@ extension AudioObjectID {
         return Double(frames) / ((try? nominalSampleRate()) ?? 48_000)
     }
 
-    private func firstStream(scope: AudioObjectPropertyScope) -> AudioStreamID? {
-        var address = Self.address(kAudioDevicePropertyStreams, scope)
+    /// Every output a speaker could be on, apart from virtual and combined devices.
+    static func outputs() -> [(id: AudioDeviceID, device: OutputDevice)] {
+        system.getArray(kAudioHardwarePropertyDevices).compactMap { id in
+            guard id.outputChannels() > 0, let kind = id.speakerKind,
+                  let uid = try? id.getString(kAudioDevicePropertyDeviceUID) else { return nil }
+            return (id, OutputDevice(uid: uid, name: (try? id.getString(kAudioObjectPropertyName)) ?? "Unknown", kind: kind))
+        }
+    }
+
+    var transport: UInt32 { (try? get(kAudioDevicePropertyTransportType, initial: UInt32(0))) ?? 0 }
+
+    /// Nil for virtual and combined devices, which aren't speakers themselves.
+    private var speakerKind: SpeakerKind? {
+        switch transport {
+        case kAudioDeviceTransportTypeBuiltIn: .mac
+        case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort: .tv
+        case kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeUnknown: nil
+        default: .speaker
+        }
+    }
+
+    func outputChannels() -> Int {
+        withVariableProperty(kAudioDevicePropertyStreamConfiguration) { data in
+            UnsafeMutableAudioBufferListPointer(data.assumingMemoryBound(to: AudioBufferList.self))
+                .reduce(0) { $0 + Int($1.mNumberChannels) }
+        } ?? 0
+    }
+
+    /// Which speaker each output channel feeds, as set in Audio MIDI Setup. Empty if the device doesn't say.
+    func preferredChannelLabels() -> [AudioChannelLabel] {
+        withVariableProperty(kAudioDevicePropertyPreferredChannelLayout) { data in
+            let layout = data.assumingMemoryBound(to: AudioChannelLayout.self)
+            guard layout.pointee.mChannelLayoutTag == kAudioChannelLayoutTag_UseChannelDescriptions else { return [] }
+            let first = data.advanced(by: MemoryLayout<AudioChannelLayout>.offset(of: \.mChannelDescriptions)!)
+                .assumingMemoryBound(to: AudioChannelDescription.self)
+            return (0..<Int(layout.pointee.mNumberChannelDescriptions)).map { first[$0].mChannelLabel }
+        } ?? []
+    }
+
+    /// Reads an output property whose size depends on the device.
+    private func withVariableProperty<T>(_ selector: AudioObjectPropertySelector,
+                                         _ body: (UnsafeMutableRawPointer) -> T) -> T? {
+        var address = Self.address(selector, kAudioObjectPropertyScopeOutput)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
-        var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
-        guard AudioObjectGetPropertyData(self, &address, 0, nil, &size, &streams) == noErr else { return nil }
-        return streams.first
+        let data = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)
+        defer { data.deallocate() }
+        guard AudioObjectGetPropertyData(self, &address, 0, nil, &size, data) == noErr else { return nil }
+        return body(data)
     }
-}
 
-extension AudioTimeStamp {
-    /// Host time in nanoseconds, if the timestamp carries one.
-    var hostNs: Int64? {
-        mFlags.contains(.hostTimeValid) ? Int64(AudioConvertHostTimeToNanos(mHostTime)) : nil
+    private func firstStream(scope: AudioObjectPropertyScope) -> AudioStreamID? {
+        getArray(kAudioDevicePropertyStreams, scope: scope).first
+    }
+
+    private func getArray(_ selector: AudioObjectPropertySelector,
+                          scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+        var address = Self.address(selector, scope)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var items = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(self, &address, 0, nil, &size, &items) == noErr else { return [] }
+        return items
     }
 }

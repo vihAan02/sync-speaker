@@ -4,9 +4,22 @@ import Testing
 @testable import SyncSpeaker
 
 extension PlayoutEngine {
+    /// Renders the left output.
     func render(hostNs: Int64, into buffer: inout [Float], sampleRate: Double) {
-        ss_playout_render(playout, hostNs, &buffer, Int32(buffer.count), sampleRate)
+        let stereo = renderStereo(hostNs: hostNs, frames: buffer.count, sampleRate: sampleRate)
+        for i in buffer.indices { buffer[i] = stereo[i * 2] }
     }
+
+    func renderStereo(hostNs: Int64, frames: Int, sampleRate: Double = 48_000) -> [Float] {
+        var stereo = [Float](repeating: 0, count: frames * 2)
+        ss_playout_render(playout, hostNs, &stereo, Int32(frames), sampleRate)
+        return stereo
+    }
+}
+
+extension SpeakerRender {
+    static let left = SpeakerRender(role: .left, mix: [[1, 0], [1, 0]])
+    static let right = SpeakerRender(role: .right, mix: [[0, 1], [0, 1]])
 }
 
 /// Drives a PlayoutEngine the way the real system does: a "leader" produces timestamped chunks and an
@@ -27,7 +40,7 @@ struct PlayoutSimulation {
         self.outputRate = outputRate
         self.outputDriftPpm = outputDriftPpm
         engine.setClockMap(ClockMap(localRefNs: 0, clusterRefNs: 0, rate: 1))
-        engine.setRender(SpeakerRender(delaySeconds: 0, gain: 1, channel: .left))
+        engine.setRender(.left)
     }
 
     func sourceSample(_ frame: Int64) -> Float {
@@ -130,7 +143,7 @@ struct PlayoutSimulation {
         var sim = PlayoutSimulation()
         let start = sim.hostNs
         _ = sim.run(seconds: 1, startNs: start)
-        sim.engine.setRender(SpeakerRender(delaySeconds: 0.004, gain: 1, channel: .left))
+        sim.engine.setRender(SpeakerRender(role: .left, delaySeconds: 0.004, mix: SpeakerRender.left.mix))
         _ = sim.run(seconds: 2, startNs: start)
         let partial = sim.engine.stats().delayMs
         #expect(abs(partial - 2.0) < 0.05, "1 ms/s slew should reach ~2 ms after 2 s, got \(partial)")
@@ -143,7 +156,7 @@ struct PlayoutSimulation {
         var sim = PlayoutSimulation()
         let start = sim.hostNs
         let left = sim.run(seconds: 1, startNs: start).last!.samples
-        sim.engine.setRender(SpeakerRender(delaySeconds: 0, gain: 1, channel: .right))
+        sim.engine.setRender(.right)
         let right = sim.run(seconds: 2, startNs: start).last!.samples
         #expect(left.contains { abs($0) > 0.3 })
         // Right channel is the inverted tone.
@@ -178,6 +191,104 @@ struct PlayoutSimulation {
         var buffer = [Float](repeating: 0, count: 512)
         sim.engine.render(hostNs: sim.hostNs, into: &buffer, sampleRate: 48_000)
         #expect(buffer.allSatisfy { $0 == 0 })
+    }
+}
+
+/// What each role plays, through the real renderer.
+@Suite struct SpeakerFeedTests {
+    /// Plays `source(channel, seconds)` through an engine for `seconds` and returns the last `tail` seconds, left and right.
+    func play(_ render: SpeakerRender, channels: Int = 2, seconds: Double = 3, tail: Double = 0.5,
+              source: (Int, Double) -> Double) -> (left: [Float], right: [Float]) {
+        let engine = PlayoutEngine()
+        engine.setClockMap(ClockMap(localRefNs: 0, clusterRefNs: 0, rate: 1))
+        engine.setRender(render)
+        var left: [Float] = [], right: [Float] = []
+        let block = 480
+        for index in 0..<Int(seconds * 48_000) / block {
+            let start = index * block
+            let samples = (0..<block * channels).map { Float(source($0 % channels, Double(start + $0 / channels) / 48_000)) }
+            let header = AudioChunkHeader(sampleRate: 48_000, channels: channels, epoch: 1, frameIndex: Int64(start),
+                                          ptsNs: Int64(start) * 1_000_000_000 / 48_000 + 100_000_000, nsPerFrame: 1e9 / 48_000)
+            samples.withUnsafeBufferPointer { engine.ingest(header: header, samples: $0) }
+            let out = engine.renderStereo(hostNs: Int64(start) * 1_000_000_000 / 48_000 + 50_000_000, frames: block)
+            for f in 0..<block {
+                left.append(out[f * 2])
+                right.append(out[f * 2 + 1])
+            }
+        }
+        let count = Int(tail * 48_000)
+        return (left.suffix(count), right.suffix(count))
+    }
+
+    func level(_ samples: [Float]) -> Double {
+        sqrt(samples.reduce(0) { $0 + Double($1) * Double($1) } / Double(samples.count)) * 2.0.squareRoot()
+    }
+
+    func sine(_ hz: Double, _ t: Double) -> Double { sin(2 * .pi * hz * t) }
+
+    @Test func stereoKeepsLeftAndRightApart() {
+        let out = play(SpeakerRender()) { channel, t in channel == 0 ? sine(440, t) * 0.5 : 0 }
+        #expect(abs(level(out.left) - 0.5) < 0.01)
+        #expect(level(out.right) == 0)
+    }
+
+    @Test func surroundRolesPlayTheirOwnChannel() {
+        let roles: Set<SpeakerRole> = [.left, .right, .center, .sideLeft, .sideRight, .backLeft, .backRight, .subwoofer]
+        let order: [SpeakerRole] = [.left, .right, .center, .subwoofer, .sideLeft, .sideRight, .backLeft, .backRight]
+        for (index, role) in order.enumerated() where role != .subwoofer {
+            let render = SurroundMix.render(role, among: roles, channels: 8, band: [])
+            // Every channel plays its own pitch, so a wrong channel would show up as the wrong waveform.
+            let out = play(render, channels: 8, seconds: 1) { channel, t in sine(300 + 100 * Double(channel), t) * 0.4 }
+            let expected = render.mix[0][index] * 0.4
+            #expect(abs(level(out.left) - expected) < 0.01, "\(role)")
+            #expect(render.mix[0].filter { $0 != 0 }.count == 1, "\(role) should play one channel")
+        }
+    }
+
+    @Test func subwooferPlaysOnlyBass() {
+        let render = SurroundMix.render(.subwoofer, among: [.left, .right, .subwoofer], channels: 2, band: [])
+        #expect(level(play(render) { _, t in sine(50, t) * 0.5 }.left) > 0.48)
+        #expect(level(play(render) { _, t in sine(1_000, t) * 0.5 }.left) < 0.001)
+    }
+
+    @Test func bandPlaysOnlyItsRange() {
+        let render = SurroundMix.render(.band, among: [.stereo, .band], channels: 2, band: [500, 4_000])
+        let levels = [60, 250, 1_400, 8_000, 15_000].map { hz in level(play(render) { _, t in sine(hz, t) * 0.5 }.left) }
+        #expect(levels[0] < 0.001 && levels[1] < 0.05, "\(levels)")
+        #expect(abs(levels[2] - 0.5) < 0.02, "\(levels)")
+        #expect(levels[3] < 0.05 && levels[4] < 0.005, "\(levels)")
+    }
+
+    @Test func effectsPlayHitsButNotSteadySound() {
+        let render = SurroundMix.render(.effects, among: [.stereo, .effects], channels: 2, band: [])
+        let steady = level(play(render) { _, t in sine(1_000, t) * 0.3 }.left)
+        #expect(steady < 0.01, "steady sound came through at \(steady)")
+        // The same tone with a loud 60 ms hit every second.
+        let hits = play(render, tail: 1) { _, t in sine(1_000, t) * (t.truncatingRemainder(dividingBy: 1) < 0.06 ? 0.9 : 0.05) }.left
+        #expect(hits.map(abs).max()! > 0.7, "a hit should come through at full level")
+        let between = Array(hits[24_000..<40_000])
+        #expect(level(between) < 0.01, "sound between hits came through at \(level(between))")
+    }
+
+    @Test func movingTheBandDoesNotClick() {
+        let engine = PlayoutEngine()
+        engine.setClockMap(ClockMap(localRefNs: 0, clusterRefNs: 0, rate: 1))
+        var last: Float = 0, jump: Float = 0
+        for index in 0..<300 {
+            let start = index * 480
+            engine.setRender(SurroundMix.render(.band, among: [.band], channels: 2, band: [200 + Double(index), 4_000 + 10 * Double(index)]))
+            let samples = (0..<960).map { Float(sine(1_000, Double(start + $0 / 2) / 48_000)) * 0.5 }
+            let header = AudioChunkHeader(sampleRate: 48_000, epoch: 1, frameIndex: Int64(start),
+                                          ptsNs: Int64(start) * 1_000_000_000 / 48_000 + 100_000_000, nsPerFrame: 1e9 / 48_000)
+            samples.withUnsafeBufferPointer { engine.ingest(header: header, samples: $0) }
+            let out = engine.renderStereo(hostNs: Int64(start) * 1_000_000_000 / 48_000 + 50_000_000, frames: 480)
+            for f in 0..<480 {
+                if index > 100 { jump = max(jump, abs(out[f * 2] - last)) }
+                last = out[f * 2]
+            }
+        }
+        // A 1 kHz sine at half scale moves at most 0.066 per sample.
+        #expect(jump < 0.08, "largest step \(jump)")
     }
 }
 
@@ -220,7 +331,7 @@ struct PlayoutSimulation {
         let block = [Float](repeating: 0.25, count: 512 * 2)
         for i in 0..<10 {
             block.withUnsafeBufferPointer { buf in
-                chunker.append(frameIndex: Int64(i * 512), stereo: buf) { emitted.append(($0, $1.count / 2)) }
+                chunker.append(frameIndex: Int64(i * 512), samples: buf) { emitted.append(($0, $1.count / 2)) }
             }
         }
         #expect(emitted.count == 10)

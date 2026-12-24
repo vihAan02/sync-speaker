@@ -21,13 +21,13 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>SyncSpeaker captures what this Mac plays (AirPlay and Music) so both MacBooks can play it in sync.</string>
+	<string>SyncSpeaker captures what this Mac plays (AirPlay and Music) so all your speakers can play it in sync.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>SyncSpeaker listens for short calibration chirps to measure speaker spacing and sync.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>SyncSpeaker controls Music.app playback from the web remote.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>SyncSpeaker streams audio and timing between your MacBooks and serves the remote to your phone.</string>
+	<string>SyncSpeaker streams audio and timing between your Macs and other speakers, and serves the remote to your phone.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_syncspeaker._tcp</string>

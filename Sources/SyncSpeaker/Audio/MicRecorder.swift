@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreAudio
 import Foundation
 import Synchronization
@@ -5,6 +6,23 @@ import Synchronization
 /// Records a mono window from the default input device, starting at a given local host time.
 /// Used for acoustic calibration, so only relative timing inside the recording matters.
 enum MicRecorder {
+    /// Records and times both calibration chirps.
+    static func chirps(_ command: ListenCommand, toLocalNs: (Int64) -> Int64) async -> ChirpReport {
+        var report = ChirpReport(id: command.id)
+        do {
+            guard await AVCaptureDevice.requestAccess(for: .audio) else { throw AudioError("microphone access denied") }
+            let (recording, rate) = try await record(startHostNs: toLocalNs(command.startClusterNs), seconds: command.seconds)
+            guard let (up, down) = MatchedFilter.detectPair(in: recording, sampleRate: rate) else { throw AudioError("no chirps detected") }
+            guard up.snr > 8, down.snr > 8 else {
+                throw AudioError(String(format: "chirps too quiet (SNR %.0f / %.0f)", up.snr, down.snr))
+            }
+            (report.up, report.down) = (up.time, down.time)
+        } catch {
+            report.error = "\(error)"
+        }
+        return report
+    }
+
     static func record(startHostNs: Int64, seconds: Double) async throws -> (samples: [Float], sampleRate: Double) {
         let device = try AudioObjectID.defaultInput()
         guard device != .unknown else { throw AudioError("No input device") }

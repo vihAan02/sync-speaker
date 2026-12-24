@@ -2,14 +2,33 @@ import Foundation
 
 /// Snapshot pushed to web and phone clients over `/ws/ui`.
 struct UIState: Codable, Equatable {
-    struct Node: Codable, Equatable {
-        var speaker: SpeakerID
+    struct Speaker: Codable, Equatable {
+        var id: SpeakerID
+        /// The Mac, phone or TV it belongs to.
         var name: String
-        var role: NodeRole
-        var connected = true
+        /// The output it plays on, such as "LG TV".
+        var device: String?
+        var kind: SpeakerKind
+        /// False for an added output that isn't available right now.
+        var connected: Bool
+        /// An output added to a Mac, which can be removed again.
+        var removable: Bool
+        /// The role the user picked; nil lets the layout decide.
+        var chosenRole: SpeakerRole?
+        /// Frequency range for `SpeakerRole.band`.
+        var band: [Double]
+        var level: Double
+        var trimMs: Double
         var clock: ClockStats
         var playout: PlayoutStats
         var target: SpeakerRender
+    }
+
+    /// A TV, soundbar or other output of a connected Mac that isn't in use yet.
+    struct AvailableOutput: Codable, Equatable {
+        var host: String
+        var hostName: String
+        var device: OutputDevice
     }
 
     struct Room: Codable, Equatable {
@@ -37,6 +56,7 @@ struct UIState: Codable, Equatable {
     struct Capture: Codable, Equatable {
         var active = false
         var sampleRate = 0.0
+        var channels = 2
         var levelDb = -120.0
         var dropped = 0
         var error: String?
@@ -45,15 +65,20 @@ struct UIState: Codable, Equatable {
     struct Calibration: Codable, Equatable {
         var status = "idle"
         var message: String?
-        var baselineMeters: Double?
-        var residualMs: Double?
     }
 
     var leaderName: String
-    var nodes: [Node]
+    /// Where other devices reach this page, best address first.
+    var addresses: [String]
+    var speakers: [Speaker]
+    var availableOutputs: [AvailableOutput]
+    /// Connected devices whose SyncSpeaker is a different version.
+    var outdated: [String]
     var room: Room
     var spatialMode: SpatialMode
     var playoutLatencyMs: Double
+    /// The latency in use: raised above the setting when a speaker needs longer.
+    var effectiveLatencyMs: Double
     var masterVolume: Double
     var music: Music
     var capture: Capture
@@ -66,6 +91,11 @@ struct UICommand: Codable {
     var action: String?
     var value: Double?
     var text: String?
+    var speaker: SpeakerID?
+    var band: [Double]?
+    /// For `addOutput`, as in `UIState.AvailableOutput`.
+    var host: String?
+    var device: String?
 }
 
 struct LibraryTrack: Codable, Equatable {

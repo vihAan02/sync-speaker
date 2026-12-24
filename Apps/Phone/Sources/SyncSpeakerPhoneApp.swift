@@ -5,14 +5,17 @@ import WebKit
 struct SyncSpeakerPhoneApp: App {
     @State private var connection = LeaderConnection()
     @State private var tracker = RoomTracker()
+    @State private var speaker = PhoneSpeaker()
 
     var body: some Scene {
         WindowGroup {
             TabView {
-                RoomScreen(connection: connection, tracker: tracker)
+                RoomScreen(connection: connection, tracker: tracker, ownSpeaker: speaker.letter)
                     .tabItem { Label("Room", systemImage: "location.viewfinder") }
+                SpeakerScreen(connection: connection, speaker: speaker)
+                    .tabItem { Label("Speaker", systemImage: "hifispeaker") }
                 RemoteScreen(connection: connection)
-                    .tabItem { Label("Remote", systemImage: "hifispeaker.2") }
+                    .tabItem { Label("Remote", systemImage: "slider.horizontal.3") }
             }
             .onAppear {
                 tracker.onMessage = { [connection] message in connection.send(message) }
@@ -33,7 +36,7 @@ struct RemoteScreen: View {
         if let url = connection.webURL {
             WebView(url: url).ignoresSafeArea(edges: .bottom)
         } else {
-            ContentUnavailableView("Not connected", systemImage: "hifispeaker.2",
+            ContentUnavailableView("Not connected", systemImage: "slider.horizontal.3",
                                    description: Text("Connect to a leader Mac on the Room tab."))
         }
     }

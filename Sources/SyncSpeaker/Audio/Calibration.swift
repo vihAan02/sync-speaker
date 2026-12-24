@@ -1,53 +1,25 @@
 import Accelerate
-import AVFoundation
 import Foundation
 
-/// Two-way acoustic calibration: both speakers chirp in turn, both microphones listen.
+/// Finds out how late one speaker plays compared with another. The reference speaker chirps upwards, the other one
+/// downwards, and microphones time both.
 enum Calibration {
-    /// B chirps this long after A.
+    /// The second chirp comes this long after the first.
     static let staggerSeconds = 0.25
 
-    static func command(nowClusterNs: Int64) -> CalibrationCommand {
-        let recordStart = nowClusterNs + 900_000_000
-        let chirpA = recordStart + 300_000_000
-        return CalibrationCommand(id: .random(in: 1...UInt64.max), recordStartClusterNs: recordStart, recordSeconds: 1,
-                                  chirpStartClusterNs: [.a: chirpA, .b: chirpA + Int64(staggerSeconds * 1e9)])
+    /// Two microphones, one next to each speaker. Each measures `x = arrival(other) - arrival(reference)`. Emission
+    /// latencies ℓ and each microphone's recording clock cancel:
+    ///
+    ///     xRef = stagger + (ℓother − ℓref) + D        xOther = stagger + (ℓother − ℓref) − D
+    ///
+    /// where D is the acoustic travel time between the two.
+    static func solve(xReference: Double, xOther: Double) -> (distanceMeters: Double, lateBySeconds: Double) {
+        (max(0, (xReference - xOther) / 2) * SyncConstants.speedOfSound, (xReference + xOther) / 2 - staggerSeconds)
     }
 
-    /// Plays this node's chirp at its scheduled cluster time and reports arrival times in its own recording.
-    static func perform(_ command: CalibrationCommand, as speaker: SpeakerID, output: AudioOutput,
-                        toLocalNs: (Int64) -> Int64) async -> CalibrationReport {
-        var report = CalibrationReport(id: command.id, speaker: speaker)
-        do {
-            guard let chirpStart = command.chirpStartClusterNs[speaker] else { throw AudioError("no chirp scheduled") }
-            let chirp = Chirp.samples(up: speaker == .a, sampleRate: output.sampleRate, amplitude: 0.35)
-            output.engine.scheduleOverlay(chirp, sampleRate: output.sampleRate, startClusterNs: chirpStart)
-            guard await AVCaptureDevice.requestAccess(for: .audio) else { throw AudioError("microphone access denied") }
-            let (recording, rate) = try await MicRecorder.record(startHostNs: toLocalNs(command.recordStartClusterNs),
-                                                                 seconds: command.recordSeconds)
-            guard let up = MatchedFilter.detect(up: true, in: recording, sampleRate: rate),
-                  let down = MatchedFilter.detect(up: false, in: recording, sampleRate: rate)
-            else { throw AudioError("no chirps detected") }
-            guard up.snr > 8, down.snr > 8 else {
-                throw AudioError(String(format: "chirps too quiet (SNR %.0f / %.0f)", up.snr, down.snr))
-            }
-            report.arrivals = [.a: up.time, .b: down.time]
-        } catch {
-            report.error = "\(error)"
-        }
-        return report
-    }
-
-    /// Solves speaker spacing and residual playback offset (how much later B plays than A) from both recordings.
-    ///
-    /// Speaker A plays at cluster time T, speaker B at T + stagger. Each node measures, inside its own
-    /// recording, `x = arrival(B) - arrival(A)`. Emission latencies ℓ and each node's recording clock cancel:
-    ///
-    ///     xA = stagger + (ℓB − ℓA) + D        xB = stagger + (ℓB − ℓA) − D
-    ///
-    /// where D is the acoustic travel time between the nodes.
-    static func solve(xA: Double, xB: Double) -> (distanceMeters: Double, bLateBySeconds: Double) {
-        (max(0, (xA - xB) / 2) * SyncConstants.speedOfSound, (xA + xB) / 2 - staggerSeconds)
+    /// One microphone. The other speaker's sound travels `extraMeters` further than the reference's to reach it.
+    static func solve(x: Double, extraMeters: Double) -> Double {
+        x - staggerSeconds - extraMeters / SyncConstants.speedOfSound
     }
 }
 
@@ -75,12 +47,27 @@ enum Chirp {
 }
 
 enum MatchedFilter {
+    typealias Hit = (time: Double, snr: Double, peak: Float)
+
+    /// Finds both calibration chirps. Each also stirs the other's filter a little, which can drown out a much quieter one
+    /// from across the room, or stand in for one that isn't there. So the quieter chirp is searched away from the louder.
+    static func detectPair(in recording: [Float], sampleRate: Double) -> (up: Hit, down: Hit)? {
+        guard var up = detect(up: true, in: recording, sampleRate: sampleRate),
+              var down = detect(up: false, in: recording, sampleRate: sampleRate) else { return nil }
+        let upIsLouder = up.peak > down.peak
+        let louder = upIsLouder ? up.time : down.time
+        guard let quieter = detect(up: !upIsLouder, in: recording, sampleRate: sampleRate, ignoring: (louder - 0.06)...(louder + 0.1))
+        else { return nil }
+        if upIsLouder { down = quieter } else { up = quieter }
+        return (up, down)
+    }
+
     /// Finds the earliest strong arrival of a chirp: its start in seconds from the start of the recording,
     /// and its peak over the median absolute correlation.
     ///
     /// Reflections can exceed the direct path, so this takes the first envelope peak within 6 dB of the
     /// global maximum rather than the maximum itself.
-    static func detect(up: Bool, in recording: [Float], sampleRate: Double) -> (time: Double, snr: Double)? {
+    static func detect(up: Bool, in recording: [Float], sampleRate: Double, ignoring: ClosedRange<Double>? = nil) -> Hit? {
         let template = Chirp.samples(up: up, sampleRate: sampleRate)
         guard recording.count > template.count, template.count > 4 else { return nil }
         let count = recording.count - template.count + 1
@@ -90,7 +77,10 @@ enum MatchedFilter {
         // Short max-hold turns the carrier-rate oscillation into an envelope.
         let magnitude = corr.map(abs)
         let hold = max(1, Int(sampleRate / 4_000))
-        let envelope = (0..<count).map { magnitude[max(0, $0 - hold)...min(count - 1, $0 + hold)].max()! }
+        var envelope = (0..<count).map { magnitude[max(0, $0 - hold)...min(count - 1, $0 + hold)].max()! }
+        if let ignoring {
+            for i in (0..<count) where ignoring.contains(Double(i) / sampleRate) { envelope[i] = 0 }
+        }
 
         guard let globalMax = envelope.max(), globalMax > 0 else { return nil }
         let threshold = globalMax * Float(pow(10, -6.0 / 20))
@@ -106,6 +96,6 @@ enum MatchedFilter {
             if abs(delta) < 1 { location += delta }
         }
         let median = magnitude.sorted()[count / 2]
-        return (location / sampleRate, Double(globalMax / max(median, 1e-12)))
+        return (location / sampleRate, Double(globalMax / max(median, 1e-12)), globalMax)
     }
 }

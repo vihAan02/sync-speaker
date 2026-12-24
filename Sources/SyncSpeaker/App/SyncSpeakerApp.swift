@@ -33,8 +33,8 @@ private struct MenuContent: View {
 
             Picker("Role", selection: Binding(get: { runner.role }, set: { select($0) })) {
                 Text("Off").tag(NodeRole?.none)
-                Text("Leader (A)").tag(NodeRole?.some(.leader))
-                Text("Follower (B)").tag(NodeRole?.some(.follower))
+                Text("Leader").tag(NodeRole?.some(.leader))
+                Text("Follower").tag(NodeRole?.some(.follower))
             }
             .pickerStyle(.segmented)
 
