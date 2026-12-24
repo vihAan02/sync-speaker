@@ -27,6 +27,13 @@
       .on .letter { display: block; }
       .on .letter:empty, .on .setup, .has-letter .logo { display: none; }
       #status { min-height: 54px; }
+      .map { display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto; margin: 0; padding: 0; border-radius: 0; background: #edf5fc; color: #0f1c38; }
+      .map:focus { outline: none; }
+      .mapping .map { display: flex; justify-content: center; align-items: center; }
+      .map img { display: block; flex: none; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges; image-rendering: pixelated; }
+      .map span { flex: 1; font-size: 16px; font-size: max(16px, 2.2vmin); font-weight: 500; }
+      .map .big { font-size: 12vmin; font-weight: 700; line-height: 1; }
+      @media (orientation: portrait) { .mapping .map { flex-direction: column; } .map span { display: flex; align-items: center; } }
       #detail { margin-top: 20px; font-size: 14px; }
     </style>
   </head>
@@ -44,6 +51,12 @@
       <p id="detail"></p>
       <p><a href="/">Open the remote</a></p>
     </main>
+    <!-- Map mode: a code that the iPhone app recognizes this speaker by. -->
+    <button id="map" class="map">
+      <span class="big" id="map-letter"></span>
+      <img id="map-code" alt="" />
+      <span>Map mode<br />Tap to close</span>
+    </button>
     <script type="module" src="/src/speaker.ts"></script>
   </body>
 </html>

@@ -17,6 +17,9 @@ enum SpeakerKind: String, Codable {
     case tv
     /// A soundbar, Bluetooth, USB or AirPlay speaker connected to a Mac.
     case speaker
+
+    /// Whether it can show its map mode target.
+    var hasScreen: Bool { self != .speaker }
 }
 
 /// What a speaker plays.
@@ -91,7 +94,7 @@ struct OutputPlan: Codable, Equatable {
     var volume: Double
     /// Real-world output latency beyond what the device reports, from calibration or set by hand.
     var trimSeconds: Double
-    /// Set while the Mac should show its target for the iPhone's camera.
+    /// Set while the speaker should show its target for the iPhone's camera.
     var mapMode: Bool?
 
     static let main = "main"

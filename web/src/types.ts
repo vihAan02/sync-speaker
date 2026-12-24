@@ -65,6 +65,8 @@ export interface UIState {
     anchored: boolean;
   };
   spatialMode: "off" | "sweetSpot";
+  /** Whether speakers with a screen are showing the code that the iPhone app recognizes them by. */
+  mapMode?: boolean;
   playoutLatencyMs: number;
   /** The latency in use: raised above the setting when a speaker needs longer. */
   effectiveLatencyMs: number;

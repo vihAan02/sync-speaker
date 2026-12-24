@@ -25,6 +25,15 @@ func runControlServer(webRoot: String, leader: LeaderNode) async throws {
                         body: .init(byteBuffer: ByteBuffer(bytes: png)))
     }
 
+    // The map mode target for a browser speaker, one pixel per square.
+    router.get("/api/map/:speaker") { _, context -> Response in
+        guard let speaker = SpeakerID.all.first(where: { $0.rawValue == context.parameters.get("speaker") }),
+              let png = MapMarker(speaker: speaker, size: nil).code().flatMap({ pngData(CIImage(cgImage: $0)) }) else {
+            return Response(status: .notFound)
+        }
+        return Response(status: .ok, headers: [.contentType: "image/png"], body: .init(byteBuffer: ByteBuffer(bytes: png)))
+    }
+
     let ws = Router(context: BasicWebSocketRequestContext.self)
     ws.ws("/ws/ui") { inbound, outbound, _ in
         // Push state at 5 Hz, skipping unchanged snapshots.
@@ -120,7 +129,11 @@ private func qrCode(_ text: String) -> Data? {
     guard let filter = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(text.utf8), "inputCorrectionLevel": "M"]),
           let code = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
     let image = code.composited(over: CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -32, dy: -32)))
-    return CIContext().pngRepresentation(of: image, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+    return pngData(image)
+}
+
+private func pngData(_ image: CIImage) -> Data? {
+    CIContext().pngRepresentation(of: image, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
 }
 
 private extension WebSocketOutboundWriter {

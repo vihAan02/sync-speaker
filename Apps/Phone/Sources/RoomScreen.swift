@@ -2,7 +2,7 @@ import ARKit
 import SwiftUI
 
 /// Room tab: scan the room, tap each speaker in the camera view to place it, then walk around and listen. In map mode
-/// the Macs show a target and don't need the tap.
+/// every speaker with a screen shows a target and doesn't need the tap.
 struct RoomScreen: View {
     let connection: LeaderConnection
     let tracker: RoomTracker
@@ -60,6 +60,7 @@ struct RoomScreen: View {
         }
         .onChange(of: tracker.phase) { folded = false }
         .onChange(of: tracker.found) { if tracker.anchors[selected] != nil { selectNext() } }
+        .onChange(of: speakers, initial: true) { tracker.kinds = overlay.kinds }
         .onChange(of: mapMode, initial: true) { if connection.isConnected { tracker.mapMode = mapMode } }
         .onChange(of: scenePhase) { if scenePhase == .background, mapMode { tracker.setMapMode(false) } }
     }
@@ -70,7 +71,7 @@ struct RoomScreen: View {
 
     private var prompt: String {
         if tracker.anchors[selected] != nil { return "Tap to move \(selectedName)" }
-        return mapMode && speakers.first { $0.id == selected }?.kind == .mac
+        return mapMode && speakers.first { $0.id == selected }?.kind.hasScreen == true
             ? "Point the camera at \(selectedName)" : "Tap \(selectedName) on screen"
     }
 
@@ -255,7 +256,7 @@ private struct ScanCard: View {
     @Binding var folded: Bool
 
     var body: some View {
-        // In map mode the Macs may all have been found by now.
+        // In map mode they may all have been found by now.
         let done = tracker.isReadyToPlace && tracker.canListen && speakers.allSatisfy { tracker.anchors[$0.id] != nil }
         Card(title: "Scan your room", folded: $folded, message: RoomTracker.supportsMesh
              ? "Sweep the phone slowly over the floor, walls and desks, including all your speakers. Colored mesh shows what's mapped."
@@ -277,7 +278,7 @@ private struct ScanCard: View {
     }
 }
 
-/// Has the Macs show a target that the camera recognizes, so they don't have to be tapped.
+/// Has the speakers show a target that the camera recognizes, so they don't have to be tapped.
 private struct MapModeSwitch: View {
     let connection: LeaderConnection
     let tracker: RoomTracker
@@ -288,8 +289,8 @@ private struct MapModeSwitch: View {
     var body: some View {
         let available = connection.isConnected && connection.state?.mapMode != nil
         let isOn = pending ?? (connection.state?.mapMode ?? false)
-        let macs = speakers.filter { $0.kind == .mac }
-        let placed = macs.count { tracker.anchors[$0.id] != nil }
+        let shown = speakers.filter(\.kind.hasScreen)
+        let placed = shown.count { tracker.anchors[$0.id] != nil }
         Toggle(isOn: Binding(get: { isOn }, set: { value in
             pending = value
             tracker.setMapMode(value)
@@ -299,9 +300,9 @@ private struct MapModeSwitch: View {
                     Text("Map mode").font(.subheadline.weight(.semibold))
                     Text(!connection.isConnected ? "Connect to your leader Mac to use it."
                          : connection.state != nil && !available ? "Update SyncSpeaker on your leader Mac to use it."
-                         : !isOn ? "Your Macs show a target, and the camera places them."
-                         : placed == macs.count ? "All Macs found. Walk past them to fine-tune."
-                         : "\(placed) of \(macs.count) found. Walk past each Mac within 2 m.")
+                         : !isOn ? "Speakers with a screen show a code, and the camera places them."
+                         : placed == shown.count ? "All codes found. Walk past them to fine-tune."
+                         : "\(placed) of \(shown.count) found. Walk past each within 2\u{a0}m, or up close for a phone.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

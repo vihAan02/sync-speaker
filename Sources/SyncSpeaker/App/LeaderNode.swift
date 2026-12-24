@@ -146,7 +146,7 @@ final class LeaderNode: Node, @unchecked Sendable {
                                render: renders[member.settings.id] ?? SpeakerRender(),
                                volume: calibrating || !isPresent(member) ? 0 : settings.masterVolume * member.settings.level,
                                trimSeconds: member.settings.trimSeconds,
-                               mapMode: mapMode && member.host.kind == .mac && member.output == OutputPlan.main ? true : nil)
+                               mapMode: mapMode && member.kind.hasScreen ? true : nil)
                 }
                 if sent[ObjectIdentifier(host)] != plans { changes.append((host, plans)) }
                 sent[ObjectIdentifier(host)] = plans
@@ -309,6 +309,8 @@ final class LeaderNode: Node, @unchecked Sendable {
             case "playoutLatency":
                 let range = SyncConstants.playoutLatencyRangeMs
                 if let ms = command.value { settings.playoutLatencyMs = min(range.upperBound, max(range.lowerBound, ms)) }
+            case "mapMode":
+                if let value = command.value { lock.withLock { mapMode = value > 0 } }
             case "masterVolume":
                 if let volume = command.value { settings.masterVolume = min(1, max(0, volume)) }
             case "calibrateSync":
@@ -389,8 +391,11 @@ final class LeaderNode: Node, @unchecked Sendable {
         }
     }
 
-    var target: SpeakerID? {
-        lock.withLock { mapMode ? members.first { $0.host === local && $0.output == OutputPlan.main }?.settings.id : nil }
+    var targets: Set<ScreenTarget> {
+        lock.withLock {
+            guard mapMode else { return [] }
+            return Set(members.filter { $0.host === local && $0.kind.hasScreen }.map { ScreenTarget($0.settings.id, on: $0.device) })
+        }
     }
 
     func toggleMapMode() {

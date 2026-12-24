@@ -8,6 +8,7 @@ interface Plan {
   volume: number;
   trimSeconds: number;
   letter?: string;
+  mapMode?: boolean;
 }
 
 type Incoming =
@@ -66,7 +67,8 @@ class Speaker {
   private stopped = false;
   private wakeLock?: { release(): Promise<void> };
 
-  constructor(private name: string, private onStatus: (status: string, detail: string, letter?: string) => void) {
+  constructor(private name: string, private onStatus: (status: string, detail: string, letter?: string) => void,
+              private onMapMode: (letter?: string) => void) {
     // iPhones treat this as music: it plays with the ring switch off.
     const session = (navigator as { audioSession?: { type: string } }).audioSession;
     if (session) session.type = "playback";
@@ -86,6 +88,7 @@ class Speaker {
     this.timers.forEach(clearInterval);
     document.removeEventListener("visibilitychange", this.wake);
     this.socket?.close();
+    this.onMapMode();
     void this.wakeLock?.release();
     void this.context.close();
   }
@@ -119,6 +122,7 @@ class Speaker {
     };
     socket.onclose = () => {
       this.plan = undefined;
+      this.onMapMode();
       this.renderer.locked = false;
       if (!this.stopped) setTimeout(() => !this.stopped && this.connect(), 1500);
     };
@@ -140,6 +144,7 @@ class Speaker {
       this.plan = message.play._0;
       this.renderer.render = this.plan.render;
       this.renderer.volume = this.plan.volume;
+      this.onMapMode(this.plan.mapMode ? this.plan.letter : undefined);
     } else if ("chirp" in message) {
       const { up, startClusterNs } = message.chirp._0;
       const samples = chirp(up, this.context.sampleRate);
@@ -211,7 +216,42 @@ class Speaker {
 const app = element("app");
 const name = element<HTMLInputElement>("name");
 const toggle = element<HTMLButtonElement>("toggle");
+const map = element<HTMLButtonElement>("map");
 let speaker: Speaker | undefined;
+/** The speaker whose map mode code is wanted. It stays wanted after closing the code by hand. */
+let mapped: string | undefined;
+
+/** Squares per side of the code (MapMarker.modules), and the empty border it needs. */
+const CODE = 21;
+const BORDER = 4;
+
+/** Fits the code to the screen, with every square a whole number of pixels so that its edges stay sharp. */
+function sizeCode() {
+  const pixels = window.devicePixelRatio || 1;
+  const square = Math.floor((Math.min(window.innerWidth, window.innerHeight) * pixels) / (CODE + 2 * BORDER)) / pixels;
+  const code = element("map-code");
+  code.style.width = code.style.height = `${square * CODE}px`;
+}
+
+function showCode(letter?: string) {
+  if (letter === mapped) return;
+  mapped = letter;
+  if (letter) {
+    element<HTMLImageElement>("map-code").src = `/api/map/${letter}`;
+    element("map-letter").textContent = letter;
+    map.setAttribute("aria-label", `Map mode code of speaker ${letter}. Press to close.`);
+    sizeCode();
+  }
+  document.body.classList.toggle("mapping", letter !== undefined);
+  // Lets a TV remote's OK button close it.
+  (letter ? map : toggle).focus();
+}
+
+map.onclick = () => {
+  document.body.classList.remove("mapping");
+  toggle.focus();
+};
+window.addEventListener("resize", sizeCode);
 
 name.value = memory.get("speaker.name") ?? deviceName();
 
@@ -242,5 +282,5 @@ toggle.onclick = () => {
       element("letter").textContent = letter;
       app.classList.add("has-letter");
     }
-  });
+  }, showCode);
 };

@@ -10,13 +10,13 @@ final class NodeRunner {
     @ObservationIgnored private let music = MusicController()
     @ObservationIgnored private var node: Node?
     @ObservationIgnored private var error: String?
-    @ObservationIgnored private let mapScreen = MapScreen()
+    @ObservationIgnored private let mapScreens = MapScreens()
 
     init(settings: SettingsStore) {
         self.settings = settings
         Task { [weak self] in
             while let self {
-                mapScreen.show(node?.target)
+                mapScreens.show(node?.targets ?? [])
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
