@@ -276,7 +276,7 @@ Every Mac remembers its role, and Mac A remembers each speaker's settings and ca
 | macOS asks for permissions after every update | The app was built without a certificate. See [Install](#install). |
 | A Mac is listed as needing an update | It runs an older SyncSpeaker. Install the same version on every Mac. |
 | A TV or soundbar isn't under *Add a speaker* | Check that it appears in *System Settings › Sound › Output* on the Mac it's connected to. |
-| A console or TV isn't under *Sound from* | Check that its adapter or capture card appears in *System Settings › Sound › Input* on Mac A. The Mac's own microphone and those of headsets and iPhones are left out on purpose. |
+| A console or TV isn't under *Sound from* | Check that its adapter or capture card appears in *System Settings › Sound › Input* on Mac A. The Mac's own microphone, those of Bluetooth headsets and iPhones, and combined devices from Audio MIDI Setup are left out on purpose. |
 | A console shows up but stays silent | Capture cards can't record copy-protected HDMI. On a PS5, turn off *Enable HDCP* in the HDMI settings. Streaming apps stay protected, so take their sound from the TV's headphone output. |
 | A phone or TV browser goes silent | Keep the speaker page open and the screen on. On an iPhone, the app's **Speaker** tab also plays while locked. |
 | Voices sound late or early against the TV picture | See [Known limitations](#known-limitations). |

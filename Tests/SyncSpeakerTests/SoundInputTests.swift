@@ -55,6 +55,23 @@ struct SoundInputTests {
         #expect(LeaderSource.Kind.input(input).input == input)
     }
 
+    /// The leader listens to the Mac through a combined device of its own, which must not be offered as an input. This one
+    /// is made the same way, from the Mac's default input, and never started.
+    @Test(.enabled(if: (try? AudioObjectID.defaultInput()).map { $0 != .unknown } == true))
+    func combinedDevicesAreNotInputs() throws {
+        let part = try AudioObjectID.defaultInput().getString(kAudioDevicePropertyDeviceUID), uid = UUID().uuidString
+        var device = AudioObjectID.unknown
+        let settings: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "SyncSpeaker Test", kAudioAggregateDeviceUIDKey: uid, kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: part]],
+        ]
+        try check(AudioHardwareCreateAggregateDevice(settings as CFDictionary, &device), "AudioHardwareCreateAggregateDevice")
+        defer { AudioHardwareDestroyAggregateDevice(device) }
+        for _ in 0..<100 where device.channels(kAudioObjectPropertyScopeInput) == 0 { usleep(10_000) }
+        #expect(device.channels(kAudioObjectPropertyScopeInput) > 0)
+        #expect(!AudioObjectID.inputs().contains { $0.input.uid == uid })
+    }
+
     /// A missing input is an error that names it, and never opens anything else.
     @Test func missingInputFailsByName() {
         let input = DeviceInput(UIState.SoundInput(uid: "no-such-device", name: "Game capture"))
