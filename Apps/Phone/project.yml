@@ -1,4 +1,4 @@
-# iOS companion app. Generate the Xcode project with:
+# iOS companion app. scripts/install-phone.sh builds and installs it. To open it in Xcode instead:
 #   brew install xcodegen && cd Apps/Phone && xcodegen
 # then open SyncSpeakerPhone.xcodeproj, pick your team under Signing, and run on an iPhone (ARKit needs a device).
 name: SyncSpeakerPhone
@@ -6,26 +6,46 @@ options:
   bundleIdPrefix: dev.syncspeaker
   deploymentTarget:
     iOS: "18.0"
-packages:
-  SyncSpeaker:
-    path: ../..
 targets:
   SyncSpeakerPhone:
     type: application
     platform: iOS
-    sources: [Sources]
-    dependencies:
-      - package: SyncSpeaker
-        product: SyncProtocol
+    sources:
+      - Sources
+      # Icon Composer document, shared with the Mac app.
+      - path: ../AppIcon.icon
+      # The same icon as an image, for the Speaker tab.
+      - path: ../../web/public/icon.png
+        buildPhase: resources
+      # Shared with the Mac app: messages, clock sync and playback.
+      - path: ../../Sources/CDSP
+        excludes: [include/module.modulemap]
+      - path: ../../Sources/SyncSpeaker
+        name: Shared
+        includes:
+          - Protocol/*
+          - Network/ClockEstimator.swift
+          - Network/ClockService.swift
+          - Network/LinkClient.swift
+          - Network/LinkConnection.swift
+          - Network/ListenerStartup.swift
+          - Network/WireFormat.swift
+          - Audio/Calibration.swift
+          - Audio/PlayoutEngine.swift
+          - Audio/SpeakerOutputs.swift
+          - App/FollowerNode.swift
+          - Spatial/MapMarker.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.syncspeaker.phone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../../Sources/CDSP/include
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: SyncSpeaker
-        INFOPLIST_KEY_NSCameraUsageDescription: "SyncSpeaker uses the camera to map your room, show where your MacBook speakers are and follow where you are."
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "SyncSpeaker connects to your MacBooks on the local network."
+        INFOPLIST_KEY_NSCameraUsageDescription: "SyncSpeaker uses the camera to map your room, show where your speakers are and follow where you are."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "SyncSpeaker connects to your Macs on the local network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     info:
@@ -33,5 +53,7 @@ targets:
       properties:
         NSBonjourServices: [_syncspeaker._tcp]
         UIRequiredDeviceCapabilities: [arkit]
+        UIBackgroundModes: [audio]
+        UIUserInterfaceStyle: Light
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

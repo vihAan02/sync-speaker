@@ -132,15 +132,15 @@ def hero():
     mid = lambda p, q, t: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)  # noqa: E731
     la, lb = mid((ax, ay), (hx, hy), .55), mid((bx, by), (hx, hy), .46)
 
-    stats = [('10 Hz', 'clock pings between Macs'), ('300 ms', 'shared playout buffer'), ('20 Hz', 'updates as you move')]
-    left = (T(64, 92, 'TWO MACBOOKS · ONE SPEAKER PAIR', 14, INK2, extra='letter-spacing="3"')
+    stats = [('10 Hz', 'clock pings per speaker'), ('300 ms', 'shared playout buffer'), ('20 Hz', 'updates as you move')]
+    left = (T(64, 92, 'MACS · TVS · PHONES · ONE SPEAKER SYSTEM', 14, INK2, extra='letter-spacing="3"')
             + T(61, 158, 'SyncSpeaker', 62, INK, 700)
-            + T(64, 200, 'Synchronized Apple Music from two MacBooks,', 20)
+            + T(64, 200, 'Synchronized sound from the devices you have,', 20)
             + T(64, 228, 'aimed at wherever you are in the room.', 20)
             + T(64, 276, 'Clock sync · Acoustic calibration · ARKit tracking', 17, A, 600))
     for k, (big, small) in enumerate(stats):
         left += T(64 + k * 194, 354, big, 34, INK, 700) + T(64 + k * 194, 380, small, 14)
-    left += T(64, 440, 'The nearer Mac waits, so both wavefronts reach you at the same instant.', 14, MUTED)
+    left += T(64, 440, 'The nearer speaker waits, so all wavefronts reach you at the same instant.', 14, MUTED)
 
     dotgrid = ''.join(f'<circle cx="{x0 + i * 39.43 + 0:.1f}" cy="{y0 + j * 40.4:.1f}" r="1" fill="{GRID}"/>'
                       for i in range(1, 14) for j in range(1, 10))
@@ -157,7 +157,7 @@ def hero():
              f'<rect x="{bx - 110:.1f}" y="{by - 19:.1f}" width="76" height="44" rx="5" fill="{BG}"/>')
     room += (T(ax + 40, ay - 2, f'waits {delay[0]:.1f} ms', 14, A, 600) + T(ax + 40, ay + 17, f'{db[0]:.1f} dB'.replace('-', '−'), 13, INK2)
              + T(bx - 40, by - 2, 'plays first', 14, B, 600, 'end') + T(bx - 40, by + 17, '0 dB', 13, INK2, 400, 'end'))
-    svg('hero.svg', W, H, left + room, 'SyncSpeaker: two MacBooks, one speaker pair',
+    svg('hero.svg', W, H, left + room, 'SyncSpeaker: your devices, one speaker system',
         f'Banner. A top-down room with MacBook A {r[0]:.2f} m and MacBook B {r[1]:.2f} m from the listener. '
         f'A waits {delay[0]:.1f} ms and drops {abs(db[0]):.1f} dB, so the sound from both arrives together.', css)
 

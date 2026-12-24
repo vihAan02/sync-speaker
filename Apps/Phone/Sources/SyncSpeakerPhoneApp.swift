@@ -1,19 +1,21 @@
 import SwiftUI
-import SyncProtocol
 import WebKit
 
 @main
 struct SyncSpeakerPhoneApp: App {
     @State private var connection = LeaderConnection()
     @State private var tracker = RoomTracker()
+    @State private var speaker = PhoneSpeaker()
 
     var body: some Scene {
         WindowGroup {
             TabView {
-                RoomScreen(connection: connection, tracker: tracker)
+                RoomScreen(connection: connection, tracker: tracker, ownSpeaker: speaker.letter)
                     .tabItem { Label("Room", systemImage: "location.viewfinder") }
+                SpeakerScreen(connection: connection, speaker: speaker)
+                    .tabItem { Label("Speaker", systemImage: "hifispeaker") }
                 RemoteScreen(connection: connection)
-                    .tabItem { Label("Remote", systemImage: "hifispeaker.2") }
+                    .tabItem { Label("Remote", systemImage: "slider.horizontal.3") }
             }
             .onAppear {
                 tracker.onMessage = { [connection] message in connection.send(message) }
@@ -31,25 +33,44 @@ struct RemoteScreen: View {
     let connection: LeaderConnection
 
     var body: some View {
-        if let url = connection.webURL {
-            WebView(url: url).ignoresSafeArea(edges: .bottom)
-        } else {
-            ContentUnavailableView("Not connected", systemImage: "hifispeaker.2",
-                                   description: Text("Connect to a leader Mac on the Room tab."))
+        Group {
+            if let url = connection.webURL {
+                // Ends above the tab bar, so the bar never covers a control.
+                WebView(url: url)
+            } else {
+                ContentUnavailableView("Not connected", systemImage: "slider.horizontal.3",
+                                       description: Text("Connect to a leader Mac on the Room tab."))
+            }
         }
+        .background(Color.page)
     }
+}
+
+extension Color {
+    /// The remote's page color, shared by every tab.
+    static let page = Color(red: 0.957, green: 0.969, blue: 0.984)
 }
 
 struct WebView: UIViewRepresentable {
     let url: URL
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView()
-        view.load(URLRequest(url: url))
+        let configuration = WKWebViewConfiguration()
+        // Tells the remote to put its sections at the top: this app already has a tab bar at the bottom.
+        configuration.applicationNameForUserAgent = "Mobile/15E148 SyncSpeakerApp"
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        load(in: view)
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        if view.url?.host != url.host { view.load(URLRequest(url: url)) }
+        if view.url?.host != url.host { load(in: view) }
+    }
+
+    /// Skips the cache, so the page always matches the leader's version.
+    private func load(in view: WKWebView) {
+        view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 }
