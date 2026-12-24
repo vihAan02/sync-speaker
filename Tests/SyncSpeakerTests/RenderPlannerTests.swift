@@ -236,11 +236,42 @@ private func speakers(_ positions: [Vec2?], kinds: [SpeakerKind] = [], roles: [S
         #expect(roster.outputs(of: "mac").map(\.settings.device) == [nil])
     }
 
-    @Test func lettersOfAbsentSpeakersAreReused() {
+    /// A roster that knows 26 devices, `host-0` to `host-25`, with the letters A to Z.
+    private func fullRoster() -> SpeakerRoster {
         var roster = SpeakerRoster(known: [:])
         for index in 0..<26 { _ = roster.outputs(of: "host-\(index)") }
-        roster.active = Set(SpeakerID.all.dropLast())
+        return roster
+    }
+
+    @Test func lettersOfAbsentSpeakersAreReused() {
+        var roster = fullRoster()
+        roster.connected = Set((0..<25).map { "host-\($0)" } + ["newcomer"])
         #expect(roster.outputs(of: "newcomer")[0].settings.id == SpeakerID.all.last)
         #expect(Set(roster.known.values.map(\.id)).count == 26)
+    }
+
+    /// Several devices can join between two updates of the leader. It stops with an error if two of them share a letter.
+    @Test(arguments: [["host-0", "new-1", "new-2"], ["host-0", "host-25", "new-1"], ["host-0", "new-1", "host-25"]])
+    func devicesJoiningTogetherGetDifferentLetters(hosts: [String]) {
+        var roster = fullRoster()
+        roster.connected = Set(hosts)
+        let letters = hosts.flatMap { roster.outputs(of: $0) }.map(\.settings.id)
+        #expect(Set(letters).count == 3)
+    }
+
+    @Test func moreSpeakersThanLetters() {
+        var roster = fullRoster()
+        let hosts = (0..<30).map { "host-\($0)" }
+        roster.connected = Set(hosts)
+        #expect(hosts.flatMap { roster.outputs(of: $0) }.map(\.settings.id) == SpeakerID.all, "the last four wait")
+        roster.addOutput(tv, to: "host-0", mainDevice: builtIn)
+        #expect(roster.outputs(of: "host-0").count == 1)
+        roster.connected.remove("host-3")
+        #expect(roster.outputs(of: "host-29").map(\.settings.id.rawValue) == ["D"])
+    }
+
+    @Test func forgetsSpeakersWithoutALetter() {
+        let nameless = SpeakerSettings(id: SpeakerID(rawValue: "?"))
+        #expect(SpeakerRoster(known: ["x/main": nameless, "y/main": nameless]).known.isEmpty)
     }
 }

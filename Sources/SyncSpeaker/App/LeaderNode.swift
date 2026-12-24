@@ -155,7 +155,7 @@ final class LeaderNode: Node, @unchecked Sendable {
             outdated = followers.filter { $0.hello.version != SyncConstants.linkVersion }.map(\.name).sorted()
             let hosts: [any SpeakerHost] = [local] + current + Array(browsers.values)
             let known = roster.known
-            roster.active = Set(members.map(\.settings.id))
+            roster.connected = Set(hosts.map(\.id))
             members = hosts.flatMap { host in
                 let status = host.status
                 return roster.outputs(of: host.id).map { output, settings in
