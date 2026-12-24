@@ -10,9 +10,16 @@ final class NodeRunner {
     @ObservationIgnored private let music = MusicController()
     @ObservationIgnored private var node: Node?
     @ObservationIgnored private var error: String?
+    @ObservationIgnored private let mapScreen = MapScreen()
 
     init(settings: SettingsStore) {
         self.settings = settings
+        Task { [weak self] in
+            while let self {
+                mapScreen.show(node?.target)
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
     }
 
     /// `webRoot` defaults to the app's bundled `Resources/web`, else `web/dist` in the working directory (development).
@@ -44,6 +51,10 @@ final class NodeRunner {
     func calibrate() {
         guard let leader = node as? LeaderNode else { return }
         Task.detached { await leader.calibrateSync() }
+    }
+
+    func toggleMapMode() {
+        (node as? LeaderNode)?.toggleMapMode()
     }
 
     func statusLines() -> [String] {

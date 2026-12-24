@@ -76,6 +76,8 @@ struct UIState: Codable, Equatable {
     var outdated: [String]
     var room: Room
     var spatialMode: SpatialMode
+    /// Missing from leaders that don't have it yet.
+    var mapMode: Bool?
     var playoutLatencyMs: Double
     /// The latency in use: raised above the setting when a speaker needs longer.
     var effectiveLatencyMs: Double

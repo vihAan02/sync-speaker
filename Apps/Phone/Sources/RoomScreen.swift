@@ -1,7 +1,8 @@
 import ARKit
 import SwiftUI
 
-/// Room tab: scan the room, tap each speaker in the camera view to place it, then walk around and listen.
+/// Room tab: scan the room, tap each speaker in the camera view to place it, then walk around and listen. In map mode
+/// the Macs show a target and don't need the tap.
 struct RoomScreen: View {
     let connection: LeaderConnection
     let tracker: RoomTracker
@@ -14,6 +15,7 @@ struct RoomScreen: View {
     @State private var placements = 0
     /// Folds the panel down to its title, to see more of the camera.
     @State private var folded = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -32,9 +34,7 @@ struct RoomScreen: View {
                         .foregroundStyle(.black)
                         .transition(.opacity)
                 } else if tracker.phase == .placing, RoomTracker.isSupported {
-                    Text(tracker.anchors[selected] == nil
-                         ? "Tap \(selectedName) on screen"
-                         : "Tap to move \(selectedName)")
+                    Text(prompt)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .pill(.thickMaterial)
@@ -49,6 +49,7 @@ struct RoomScreen: View {
             .animation(.snappy, value: folded)
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: placements)
+        .sensoryFeedback(.success, trigger: tracker.found)
         .sheet(isPresented: $showConnect) {
             ConnectSheet(connection: connection)
                 .presentationDetents([.medium, .large])
@@ -58,9 +59,20 @@ struct RoomScreen: View {
             if connected { showConnect = false }
         }
         .onChange(of: tracker.phase) { folded = false }
+        .onChange(of: tracker.found) { if tracker.anchors[selected] != nil { selectNext() } }
+        .onChange(of: mapMode, initial: true) { if connection.isConnected { tracker.mapMode = mapMode } }
+        .onChange(of: scenePhase) { if scenePhase == .background, mapMode { tracker.setMapMode(false) } }
     }
 
     private var speakers: [RoomSpeaker] { connection.speakers.filter { $0.id != ownSpeaker } }
+
+    private var mapMode: Bool { connection.isConnected && connection.state?.mapMode == true }
+
+    private var prompt: String {
+        if tracker.anchors[selected] != nil { return "Tap to move \(selectedName)" }
+        return mapMode && speakers.first { $0.id == selected }?.kind == .mac
+            ? "Point the camera at \(selectedName)" : "Tap \(selectedName) on screen"
+    }
 
     private var selectedName: String {
         speakers.first { $0.id == selected }?.name ?? "speaker \(selected.rawValue)"
@@ -95,8 +107,8 @@ struct RoomScreen: View {
             switch tracker.phase {
             case .choose: ChooseCard(tracker: tracker)
             case .relocalizing: RelocalizingCard(tracker: tracker)
-            case .scanning: ScanCard(tracker: tracker, folded: $folded)
-            case .placing: PlaceCard(tracker: tracker, speakers: speakers, selected: $selected, folded: $folded)
+            case .scanning: ScanCard(connection: connection, tracker: tracker, speakers: speakers, folded: $folded)
+            case .placing: PlaceCard(connection: connection, tracker: tracker, speakers: speakers, selected: $selected, folded: $folded)
             case .listening: ListenCard(connection: connection, tracker: tracker, speakers: speakers, showMap: $showMap, folded: $folded) {
                 showConnect = true
             }
@@ -112,11 +124,15 @@ struct RoomScreen: View {
         case .surface(let point):
             tracker.placeSpeaker(selected, at: point)
             placements += 1
-            // Move on to the next speaker still waiting for a spot.
-            if let next = speakers.first(where: { tracker.anchors[$0.id] == nil }) { selected = next.id }
+            selectNext()
         case .miss:
             flash("Nothing mapped there yet. Scan that spot, then tap again.")
         }
+    }
+
+    /// Moves on to the next speaker still waiting for a spot.
+    private func selectNext() {
+        if let next = speakers.first(where: { tracker.anchors[$0.id] == nil }) { selected = next.id }
     }
 
     private func flash(_ text: String) {
@@ -233,17 +249,23 @@ private struct RelocalizingCard: View {
 }
 
 private struct ScanCard: View {
+    let connection: LeaderConnection
     let tracker: RoomTracker
+    let speakers: [RoomSpeaker]
     @Binding var folded: Bool
 
     var body: some View {
+        // In map mode the Macs may all have been found by now.
+        let done = tracker.isReadyToPlace && tracker.canListen && speakers.allSatisfy { tracker.anchors[$0.id] != nil }
         Card(title: "Scan your room", folded: $folded, message: RoomTracker.supportsMesh
              ? "Sweep the phone slowly over the floor, walls and desks, including all your speakers. Colored mesh shows what's mapped."
              : "Walk slowly around the room and point at the floor, walls and the desks your speakers sit on. Surfaces light up as they're found.") {
             MappingMeter(mapping: tracker.mapping, area: tracker.surfaceArea)
             if RoomTracker.supportsMesh { ClassLegend() }
-            Button(action: tracker.placeSpeakers) {
-                Text(tracker.isReadyToPlace ? "Done, place speakers" : "Keep scanning…").frame(maxWidth: .infinity)
+            MapModeSwitch(connection: connection, tracker: tracker, speakers: speakers)
+            Button(action: done ? tracker.startListening : tracker.placeSpeakers) {
+                Text(done ? "Done, start listening" : tracker.isReadyToPlace ? "Done, place speakers" : "Keep scanning…")
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -252,6 +274,44 @@ private struct ScanCard: View {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// Has the Macs show a target that the camera recognizes, so they don't have to be tapped.
+private struct MapModeSwitch: View {
+    let connection: LeaderConnection
+    let tracker: RoomTracker
+    let speakers: [RoomSpeaker]
+    /// What was just asked for, until the leader confirms it.
+    @State private var pending: Bool?
+
+    var body: some View {
+        let available = connection.isConnected && connection.state?.mapMode != nil
+        let isOn = pending ?? (connection.state?.mapMode ?? false)
+        let macs = speakers.filter { $0.kind == .mac }
+        let placed = macs.count { tracker.anchors[$0.id] != nil }
+        Toggle(isOn: Binding(get: { isOn }, set: { value in
+            pending = value
+            tracker.setMapMode(value)
+        })) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Map mode").font(.subheadline.weight(.semibold))
+                    Text(!connection.isConnected ? "Connect to your leader Mac to use it."
+                         : connection.state != nil && !available ? "Update SyncSpeaker on your leader Mac to use it."
+                         : !isOn ? "Your Macs show a target, and the camera places them."
+                         : placed == macs.count ? "All Macs found. Walk past them to fine-tune."
+                         : "\(placed) of \(macs.count) found. Walk past each Mac within 2 m.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "qrcode.viewfinder").font(.title3)
+            }
+        }
+        .tile()
+        .disabled(!available)
+        .onChange(of: connection.state?.mapMode) { pending = nil }
     }
 }
 
@@ -307,6 +367,7 @@ private struct ClassLegend: View {
 }
 
 private struct PlaceCard: View {
+    let connection: LeaderConnection
     let tracker: RoomTracker
     let speakers: [RoomSpeaker]
     @Binding var selected: SpeakerID
@@ -317,6 +378,7 @@ private struct PlaceCard: View {
             SpeakerRow(speakers: speakers, focus: selected) { speaker in
                 PlacementChip(tracker: tracker, speaker: speaker, selected: speaker.id == selected) { selected = speaker.id }
             }
+            MapModeSwitch(connection: connection, tracker: tracker, speakers: speakers)
 
             HStack {
                 Menu {

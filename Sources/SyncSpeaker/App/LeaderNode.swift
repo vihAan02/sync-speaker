@@ -42,6 +42,7 @@ final class LeaderNode: Node, @unchecked Sendable {
     private var poseReceivedNs: Int64 = 0
     private var phoneLocked = false
     private var phoneConnected = false
+    private var mapMode = false
     private var musicState = UIState.Music()
     private var serverError: String?
 
@@ -144,7 +145,8 @@ final class LeaderNode: Node, @unchecked Sendable {
                     OutputPlan(output: member.output, letter: member.settings.id, deviceUID: member.settings.device?.uid,
                                render: renders[member.settings.id] ?? SpeakerRender(),
                                volume: calibrating || !isPresent(member) ? 0 : settings.masterVolume * member.settings.level,
-                               trimSeconds: member.settings.trimSeconds)
+                               trimSeconds: member.settings.trimSeconds,
+                               mapMode: mapMode && member.host.kind == .mac && member.output == OutputPlan.main ? true : nil)
                 }
                 if sent[ObjectIdentifier(host)] != plans { changes.append((host, plans)) }
                 sent[ObjectIdentifier(host)] = plans
@@ -273,7 +275,7 @@ final class LeaderNode: Node, @unchecked Sendable {
             capture.error = capture.error ?? serverError
             return UIState(
                 leaderName: local.name, addresses: addresses, speakers: speakers, availableOutputs: available, outdated: outdated,
-                room: room, spatialMode: settings.spatialMode, playoutLatencyMs: settings.playoutLatencyMs,
+                room: room, spatialMode: settings.spatialMode, mapMode: mapMode, playoutLatencyMs: settings.playoutLatencyMs,
                 effectiveLatencyMs: latencyMs, masterVolume: settings.masterVolume, music: musicState, capture: capture,
                 calibration: calibration)
         }
@@ -373,11 +375,25 @@ final class LeaderNode: Node, @unchecked Sendable {
                 planner.resetSmoothing()
             case .spatialMode(let mode):
                 settings.spatialMode = mode
+            case .mapMode(let on):
+                mapMode = on
             }
         }
     }
 
     func setPhoneConnected(_ connected: Bool) {
-        lock.withLock { phoneConnected = connected }
+        lock.withLock {
+            phoneConnected = connected
+            // Nobody is left to end it.
+            if !connected { mapMode = false }
+        }
+    }
+
+    var target: SpeakerID? {
+        lock.withLock { mapMode ? members.first { $0.host === local && $0.output == OutputPlan.main }?.settings.id : nil }
+    }
+
+    func toggleMapMode() {
+        lock.withLock { mapMode.toggle() }
     }
 }

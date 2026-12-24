@@ -33,6 +33,7 @@ targets:
           - Audio/PlayoutEngine.swift
           - Audio/SpeakerOutputs.swift
           - App/FollowerNode.swift
+          - Spatial/MapMarker.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.syncspeaker.phone
