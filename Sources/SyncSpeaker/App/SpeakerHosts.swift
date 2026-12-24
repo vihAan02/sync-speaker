@@ -93,20 +93,22 @@ final class FollowerHost: SpeakerHost {
 
 /// A phone, tablet, TV or computer that opened the speaker page in its browser.
 final class BrowserHost: SpeakerHost {
-    enum Outgoing {
-        case message(BrowserMessage)
-        case audio(Data)
-    }
-
     let hello: NodeHello
-    /// What to send to the browser. The oldest audio is dropped if it can't keep up.
-    let outgoing: AsyncStream<Outgoing>
-    private let queue: AsyncStream<Outgoing>.Continuation
+    /// What to send to the browser. If it can't keep up, the oldest audio is dropped, and of the plans only the newest
+    /// is kept.
+    let plans: AsyncStream<OutputPlan>
+    let chirps: AsyncStream<ChirpCommand>
+    let audio: AsyncStream<Data>
+    private let newPlan: AsyncStream<OutputPlan>.Continuation
+    private let newChirp: AsyncStream<ChirpCommand>.Continuation
+    private let newAudio: AsyncStream<Data>.Continuation
     private let state = Mutex<NodeStatus?>(nil)
 
     init(hello: NodeHello) {
         self.hello = hello
-        (outgoing, queue) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(400))
+        (plans, newPlan) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        (chirps, newChirp) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(8))
+        (audio, newAudio) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(400))
     }
 
     /// Browsers and followers share one roster, so keep their IDs apart.
@@ -122,14 +124,9 @@ final class BrowserHost: SpeakerHost {
     }
 
     func play(_ plans: [OutputPlan]) {
-        if let plan = plans.first { send(.message(.play(plan))) }
+        if let plan = plans.first { newPlan.yield(plan) }
     }
-    func play(_ chirp: ChirpCommand) { send(.message(.chirp(chirp))) }
-    func sendAudio(_ chunk: Data) { send(.audio(chunk)) }
+    func play(_ chirp: ChirpCommand) { newChirp.yield(chirp) }
+    func sendAudio(_ chunk: Data) { newAudio.yield(chunk) }
     func listen(_ command: ListenCommand) async -> ChirpReport? { nil }
-
-    private func send(_ item: Outgoing) {
-        // Only audio may be lost.
-        if case .dropped(.message(let message)) = queue.yield(item) { send(.message(message)) }
-    }
 }
