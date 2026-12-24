@@ -16,22 +16,18 @@ export function RoomView({ state, send }: { state: UIState; send: Send }) {
 
   return (
     <div ref={root} className="flex flex-col gap-6">
-      <Card data-reveal className="relative p-0">
-        <RoomMap state={state} />
-        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
+      <Card data-reveal className="gap-0 p-0">
+        <div className="flex items-center justify-between gap-2 px-4 pt-4">
           <StatusBadge tone={tone}>{tracking}</StatusBadge>
-          {placed ? (
-            <span className="eyebrow rounded bg-card/85 px-1.5 py-0.5">{room.anchored ? "Placed with ARKit" : "Estimated"}</span>
-          ) : null}
+          {placed ? <span className="eyebrow">{room.anchored ? "Placed with ARKit" : "Estimated"}</span> : null}
         </div>
+        {placed || room.head || room.listener ? <RoomMap state={state} /> : null}
         {!placed ? (
-          <div className="absolute inset-0 grid place-items-center p-8 text-center">
-            <div className="max-w-64 space-y-1">
-              <p className="font-medium">No room yet</p>
-              <p className="text-muted-foreground">
-                In the SyncSpeaker iPhone app, scan the room and tap each speaker to place it.
-              </p>
-            </div>
+          <div className="mx-auto max-w-72 space-y-1 px-4 py-12 text-center">
+            <p className="font-medium">No room yet</p>
+            <p className="text-balance text-muted-foreground">
+              In the SyncSpeaker iPhone app, scan the room and tap each speaker to place it.
+            </p>
           </div>
         ) : null}
       </Card>
@@ -49,7 +45,7 @@ export function RoomView({ state, send }: { state: UIState; send: Send }) {
             <ToggleGroup.Item
               key={mode}
               value={mode}
-              className="h-10 rounded-md font-medium text-muted-foreground transition-all outline-none hover:text-foreground focus:z-10 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-card dark:data-[state=on]:bg-white/12"
+              className="h-10 rounded-md font-medium text-muted-foreground transition-all outline-none hover:text-foreground focus:z-10 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-card"
             >
               {label}
             </ToggleGroup.Item>
@@ -134,12 +130,9 @@ function RoomMap({ state }: { state: UIState }) {
   useEffect(() => {
     const observer = new ResizeObserver(draw);
     observer.observe(canvas.current!);
-    const scheme = matchMedia("(prefers-color-scheme: dark)");
-    scheme.addEventListener("change", draw);
     document.fonts.ready.then(draw);
     return () => {
       observer.disconnect();
-      scheme.removeEventListener("change", draw);
       cancelAnimationFrame(frame.current);
       tween.current?.cancel();
     };

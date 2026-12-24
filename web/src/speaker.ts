@@ -219,7 +219,7 @@ toggle.onclick = () => {
   if (speaker) {
     speaker.stop();
     speaker = undefined;
-    app.classList.remove("on");
+    app.classList.remove("on", "has-letter");
     toggle.classList.remove("stop");
     toggle.textContent = "Start";
     element("title").textContent = "Use this device as a speaker";
@@ -238,6 +238,9 @@ toggle.onclick = () => {
   speaker = new Speaker(chosen, (status, detail, letter) => {
     element("status").textContent = status;
     element("detail").textContent = detail;
-    if (letter) element("letter").textContent = letter;
+    if (letter) {
+      element("letter").textContent = letter;
+      app.classList.add("has-letter");
+    }
   });
 };

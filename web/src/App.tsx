@@ -12,6 +12,9 @@ import { RoomView } from "./room-view";
 import { SpeakersView } from "./speakers-view";
 import { Skeleton, StatusBadge, type Tone } from "./ui";
 
+/** The iPhone app shows this page above its own tab bar, so there the sections sit at the top instead of stacking two bars. */
+const inApp = navigator.userAgent.includes("SyncSpeakerApp");
+
 const TABS = [
   { value: "play", label: "Play", icon: Play },
   { value: "room", label: "Room", icon: MapIcon },
@@ -32,7 +35,7 @@ export function App() {
     <Tabs.Root value={tab} onValueChange={setTab} className="flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-xl items-center justify-between gap-3 px-4 pt-[calc(env(safe-area-inset-top)+16px)] pb-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Mark />
+          <img src="/icon.png" alt="" className="size-10 shrink-0" />
           <div className="min-w-0">
             <h1 className="text-[15px] leading-5 font-semibold tracking-tight">SyncSpeaker</h1>
             <p className="truncate text-xs leading-4 text-muted-foreground">
@@ -42,10 +45,11 @@ export function App() {
         </div>
         <Connection status={status} />
       </header>
+      {inApp ? <Sections tab={tab} /> : null}
 
       <main
         className={cn(
-          "mx-auto w-full max-w-xl px-4 pb-[calc(env(safe-area-inset-bottom)+104px)] text-sm transition-opacity",
+          "mx-auto w-full max-w-xl flex-1 px-4 pt-1 pb-8 text-sm transition-opacity",
           status === "offline" && "pointer-events-none opacity-50",
         )}
         aria-busy={!state}
@@ -68,10 +72,12 @@ export function App() {
         )}
       </main>
 
-      <Dock tab={tab} />
+      {inApp ? null : <Sections tab={tab} />}
       <Toaster
-        theme="system"
+        theme="light"
         position="top-center"
+        offset={TOAST_OFFSET}
+        mobileOffset={TOAST_OFFSET}
         icons={{ error: <OctagonX className="size-4" /> }}
         style={{
           "--normal-bg": "var(--card)",
@@ -84,8 +90,11 @@ export function App() {
   );
 }
 
-/** Floating tab bar. The highlight slides to the active tab. */
-function Dock({ tab }: { tab: string }) {
+/** Keeps messages below the notch. */
+const TOAST_OFFSET = { top: "calc(env(safe-area-inset-top) + 8px)" };
+
+/** Tab bar. It takes its own space, so it never covers the end of a page. The highlight slides to the active tab. */
+function Sections({ tab }: { tab: string }) {
   const indicator = useRef<HTMLSpanElement>(null);
   const mounted = useRef(false);
   const index = TABS.findIndex((t) => t.value === tab);
@@ -98,15 +107,21 @@ function Dock({ tab }: { tab: string }) {
   return (
     <nav
       aria-label="Sections"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+12px)]"
+      className={cn(
+        "sticky z-40 px-4",
+        inApp ? "top-0 mb-4 bg-background pb-2" : "bottom-0 border-t bg-card pt-1.5 pb-[calc(env(safe-area-inset-bottom)+6px)]",
+      )}
     >
-      <Tabs.List className="pointer-events-auto relative grid w-full max-w-80 grid-cols-3 rounded-full bg-card/85 p-1 shadow-dock ring-1 ring-foreground/10 backdrop-blur-md">
-        <span ref={indicator} aria-hidden className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-muted" />
+      <Tabs.List className={cn("relative mx-auto grid w-full max-w-xl grid-cols-3 rounded-xl p-1", inApp && "bg-muted")}>
+        <span ref={indicator} aria-hidden className={cn("absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-lg", inApp ? "bg-card shadow-card" : "bg-muted")} />
         {TABS.map(({ value, label, icon: Icon }) => (
           <Tabs.Trigger
             key={value}
             value={value}
-            className="relative z-10 inline-flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium whitespace-nowrap text-foreground/60 transition-all hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring data-[state=active]:text-foreground data-[state=active]:shadow-sm dark:text-muted-foreground dark:hover:text-foreground"
+            className={cn(
+              "relative z-10 inline-flex items-center justify-center rounded-lg font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=active]:text-foreground",
+              inApp ? "h-10 gap-2 text-sm" : "h-12 flex-col gap-0.5 text-[11px]",
+            )}
           >
             <Icon aria-hidden className="size-[18px]" />
             {label}
@@ -146,16 +161,5 @@ function Loading({ offline }: { offline: boolean }) {
         </p>
       ) : null}
     </div>
-  );
-}
-
-/** Two speakers, one wave. */
-function Mark() {
-  return (
-    <svg aria-hidden viewBox="0 0 28 28" className="size-7 shrink-0 rounded-lg bg-primary text-primary-foreground">
-      <rect x="7" y="8" width="4" height="12" rx="2" fill="currentColor" />
-      <rect x="17" y="8" width="4" height="12" rx="2" fill="currentColor" />
-      <path d="M12.5 14h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.6" />
-    </svg>
   );
 }

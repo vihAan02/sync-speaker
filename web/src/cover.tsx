@@ -2,8 +2,8 @@ import { animate, utils, type JSAnimation } from "animejs";
 import { useEffect, useRef } from "react";
 import { LevelMeter, ms, reducedMotion } from "./motion";
 
-// Vercel's mesh-gradient stops: develop, preview, ship.
-const STOPS = ["#007cf0", "#00dfd8", "#7928ca", "#ff0080", "#ff4d4d", "#f9cb28"];
+// The app icon's flat colors.
+const COLORS = ["#8bd1fc", "#8ae5cb", "#2ea6f2", "#cfeafd", "#2abf95", "#cdf3e7"];
 
 function seeded(text: string) {
   let h = 2166136261;
@@ -16,7 +16,7 @@ function seeded(text: string) {
 }
 
 /**
- * The Play screen's cover: a mesh gradient seeded by the track, drifting while audio plays and holding still when
+ * The Play screen's cover: overlapping flat discs arranged by the track, drifting while audio plays and holding still when
  * paused. There's no artwork in the leader's state, so this stands in for it.
  */
 export function Cover({ seed, active, playing, levelDb }: { seed: string; active: boolean; playing: boolean; levelDb: number }) {
@@ -26,14 +26,14 @@ export function Cover({ seed, active, playing, levelDb }: { seed: string; active
   // Arrange the blobs for this track; glide there when the track changes.
   useEffect(() => {
     const rand = seeded(seed);
-    const offset = Math.floor(rand() * STOPS.length);
+    const offset = Math.floor(rand() * COLORS.length);
     const anchors = layer.current!.querySelectorAll<HTMLElement>("[data-anchor]");
     anchors.forEach((anchor, i) => {
       const blob = anchor.firstElementChild as HTMLElement;
-      blob.style.backgroundColor = STOPS[(offset + i * 2) % STOPS.length];
+      blob.style.backgroundColor = COLORS[(offset + i) % COLORS.length];
       animate(anchor, {
-        translateX: `${(rand() - 0.5) * 90}%`,
-        translateY: `${(rand() - 0.5) * 70}%`,
+        translateX: `${(rand() - 0.5) * 70}%`,
+        translateY: `${(rand() - 0.5) * 50}%`,
         scale: 0.8 + rand() * 0.5,
         duration: ms(900),
         ease: "inOutQuad",
@@ -80,12 +80,12 @@ export function Cover({ seed, active, playing, levelDb }: { seed: string; active
     >
       <div ref={layer} className="absolute inset-0">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} data-anchor className="absolute inset-[12%] will-change-transform">
-            <div data-blob className="size-full rounded-full opacity-80 blur-3xl will-change-transform dark:opacity-70" />
+          <div key={i} data-anchor className="absolute inset-0 grid place-items-center mix-blend-multiply will-change-transform">
+            <div data-blob className="aspect-square h-[70%] rounded-full opacity-70 will-change-transform" />
           </div>
         ))}
       </div>
-      <LevelMeter db={active ? levelDb : -120} className="absolute inset-x-4 bottom-4 h-[3px] bg-black/10 dark:bg-white/20 [&>div]:bg-black/70 dark:[&>div]:bg-white/90" />
+      <LevelMeter db={active ? levelDb : -120} className="absolute inset-x-4 bottom-4 h-[3px]" />
     </div>
   );
 }

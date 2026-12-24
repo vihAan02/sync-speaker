@@ -238,7 +238,7 @@ function TimingField({ speaker, send }: { speaker: Speaker; send: Send }) {
             defaultValue={trimMs.toFixed(1)}
             onBlur={(event) => event.target.value !== trimMs.toFixed(1) && set(event.target.valueAsNumber)}
             onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-            className="num h-11 w-20 rounded-lg border border-input bg-background text-center text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm dark:bg-input/30"
+            className="num h-11 w-20 rounded-lg border border-input bg-background text-center text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm"
           />
           <Button variant="outline" className="size-11" aria-label="1 ms more" onClick={() => set(trimMs + 1)}><Plus aria-hidden /></Button>
           <span className="text-muted-foreground">ms</span>

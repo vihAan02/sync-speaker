@@ -26,6 +26,16 @@ cp "$BIN" "$APP/Contents/MacOS/SyncSpeaker"
 cp Apps/Mac/Info.plist "$APP/Contents/Info.plist"
 cp -R web/dist "$APP/Contents/Resources/web"
 
+# The Icon Composer icon needs Xcode 26 or later; the Command Line Tools alone have no actool.
+# Paths are absolute because actool's background helper keeps the folder of whoever started it.
+icon_log="$(xcrun actool "$PWD/Apps/AppIcon.icon" --compile "$PWD/$APP/Contents/Resources" \
+  --app-icon AppIcon --platform macosx --minimum-deployment-target 15.0 \
+  --output-partial-info-plist "$(mktemp)" 2>&1)" || true
+if [[ ! -f "$APP/Contents/Resources/AppIcon.icns" ]]; then
+  echo "$icon_log" >&2
+  echo "Building without the app icon (it needs Xcode 26 or later; see above)" >&2
+fi
+
 sign_args=(--force --sign "${SIGN_ID:--}" --entitlements Apps/Mac/SyncSpeaker.entitlements)
 [[ -n "${SIGN_ID:-}" ]] && sign_args+=(--options runtime)
 codesign "${sign_args[@]}" "$APP"

@@ -316,6 +316,7 @@ To work on the web remote, run `npm install && npm run dev` in `web/`. The Vite 
 │   │   └── Spatial/      role, delay and gain per speaker
 │   └── CDSP/             real-time playout kernel (C)
 ├── Apps/
+│   ├── AppIcon.icon/     app icon for both apps (open in Icon Composer)
 │   ├── Mac/              Info.plist and entitlements
 │   └── Phone/            iPhone app: room scan, tracking and speaker
 ├── web/                  browser remote (React) and speaker page

@@ -3,9 +3,6 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* The remote follows the device's appearance; there is no in-app theme switch. */
-@custom-variant dark (@media (prefers-color-scheme: dark));
-
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -26,44 +23,25 @@
   --radius-lg: 0.5rem;
   --radius-xl: 0.7rem;
   --radius-2xl: 0.9rem;
-  --shadow-card: 0 1px 1px rgb(0 0 0 / 0.02), 0 2px 2px rgb(0 0 0 / 0.04), 0 8px 16px -4px rgb(0 0 0 / 0.04);
-  --shadow-dock: 0 2px 2px rgb(0 0 0 / 0.04), 0 8px 16px -4px rgb(0 0 0 / 0.06), 0 24px 32px -8px rgb(0 0 0 / 0.08);
+  --shadow-card: 0 1px 1px rgb(11 31 75 / 0.02), 0 2px 2px rgb(11 31 75 / 0.03), 0 8px 16px -4px rgb(11 31 75 / 0.05);
 }
 
-/* Vercel / Geist palette. */
+/* Always light, in the app icon's colors: ink on a pale blue ground. */
 :root {
-  color-scheme: light dark;
-  --background: #fafafa;
-  --foreground: #171717;
+  color-scheme: light;
+  --background: #f4f7fb;
+  --foreground: #0f1c38;
   --card: #ffffff;
-  --primary: #171717;
+  --primary: #0b1f4b;
   --primary-foreground: #ffffff;
-  --muted: #f2f2f2;
-  --muted-foreground: #666666;
-  --border: #ebebeb;
-  --input: #e0e0e0;
-  --ring: #0070f3;
-  --success: #297a3a;
-  --warning: #aa4d00;
-  --destructive: #c50000;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-    --card: #111111;
-    --primary: #ededed;
-    --primary-foreground: #0a0a0a;
-    --muted: #1f1f1f;
-    --muted-foreground: #a1a1a1;
-    --border: rgb(255 255 255 / 0.1);
-    --input: rgb(255 255 255 / 0.14);
-    --ring: #52a8ff;
-    --success: #62c073;
-    --warning: #ff990a;
-    --destructive: #ff6166;
-  }
+  --muted: #e9eff6;
+  --muted-foreground: #55627a;
+  --border: #dde5ee;
+  --input: #cbd6e3;
+  --ring: #1479d1;
+  --success: #14735a;
+  --warning: #985000;
+  --destructive: #bf1f31;
 }
 
 @layer base {

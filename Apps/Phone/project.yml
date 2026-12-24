@@ -12,6 +12,11 @@ targets:
     platform: iOS
     sources:
       - Sources
+      # Icon Composer document, shared with the Mac app.
+      - path: ../AppIcon.icon
+      # The same icon as an image, for the Speaker tab.
+      - path: ../../web/public/icon.png
+        buildPhase: resources
       # Shared with the Mac app: messages, clock sync and playback.
       - path: ../../Sources/CDSP
         excludes: [include/module.modulemap]
@@ -31,6 +36,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.syncspeaker.phone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../../Sources/CDSP/include
         TARGETED_DEVICE_FAMILY: "1"
@@ -46,5 +52,6 @@ targets:
         NSBonjourServices: [_syncspeaker._tcp]
         UIRequiredDeviceCapabilities: [arkit]
         UIBackgroundModes: [audio]
+        UIUserInterfaceStyle: Light
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

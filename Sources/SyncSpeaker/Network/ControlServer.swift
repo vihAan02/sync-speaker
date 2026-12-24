@@ -115,7 +115,7 @@ private func serveSpeaker(_ leader: LeaderNode, _ inbound: WebSocketInboundStrea
     }
 }
 
-/// A QR code as PNG, with a quiet border so phones can scan it from a dark page.
+/// A QR code as PNG, with the quiet border phones need to scan it.
 private func qrCode(_ text: String) -> Data? {
     guard let filter = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(text.utf8), "inputCorrectionLevel": "M"]),
           let code = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
