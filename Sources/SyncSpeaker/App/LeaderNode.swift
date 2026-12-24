@@ -52,6 +52,10 @@ final class LeaderNode: Node, @unchecked Sendable {
     private var serverError: String?
     private var linkProblem: String?
     private var clockProblem: String?
+    /// Where other devices reach the web server, best address first.
+    private var addresses: [String] = []
+    /// This Mac's number on the network when `addresses` was worked out.
+    private var ownNumber: String?
 
     init(settings: SettingsStore, music: MusicController, webRoot: String, source: LeaderSource.Kind) {
         self.settings = settings
@@ -65,6 +69,7 @@ final class LeaderNode: Node, @unchecked Sendable {
 
     func start() throws {
         findInputs()
+        findAddresses()
         update()
         local.outputs.settle() // open the output first so our process is excluded from the tap
         clock.onProblem = { [weak self] problem in self?.lock.withLock { self?.clockProblem = problem } }
@@ -100,6 +105,7 @@ final class LeaderNode: Node, @unchecked Sendable {
             repeatingTimer(every: 2) { [weak self] in
                 self?.source.restartIfNeeded()
                 self?.findInputs()
+                self?.findAddresses()
             },
         ]
     }
@@ -137,6 +143,16 @@ final class LeaderNode: Node, @unchecked Sendable {
     private func findInputs() {
         let found = AudioObjectID.inputs().map(\.input)
         lock.withLock { inputs = found }
+    }
+
+    /// Wi-Fi may come up after the app, and the number changes with the network.
+    private func findAddresses() {
+        let number = HostNames.localIPv4
+        guard lock.withLock({ addresses.isEmpty || number != ownNumber }) else { return }
+        // TVs and older phones can't look up ".local" names, so the number comes first.
+        let found = [HostNames.localIPv4, HostNames.localHostName].compactMap { $0 }
+            .map { "http://\($0):\(SyncConstants.httpPort)" }
+        lock.withLock { (addresses, ownNumber) = (found, number) }
     }
 
     /// How long after capture the sound should be heard. A sound input has its own setting.
@@ -310,10 +326,6 @@ final class LeaderNode: Node, @unchecked Sendable {
                 input: source.input, inputs: inputs, calibration: calibration)
         }
     }
-
-    /// Where other devices reach the web server. TVs and older phones can't look up ".local" names, so the number comes first.
-    private let addresses = [HostNames.localIPv4, HostNames.localHostName].compactMap { $0 }
-        .map { "http://\($0):\(SyncConstants.httpPort)" }
 
     /// Runs a client's command; the optional reply goes only to the sender.
     func handle(command: UICommand) async -> UIReply? {
