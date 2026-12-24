@@ -15,19 +15,39 @@ final class PhoneSpeaker {
     private(set) var letter: SpeakerID?
     /// Whether to show the code that another iPhone recognizes this one by.
     private(set) var mapMode = false
+    /// Leaders nearby that the user can pick from.
+    private(set) var leaderChoices: [LeaderIdentity] = []
+    /// The leader it is looking for, while it can't find it.
+    private(set) var missingLeader: LeaderIdentity?
 
     @ObservationIgnored private var stopPlaying: (() -> Void)?
 
-    /// Joins the given leader, or the first one it finds.
+    /// The only leader to join when it isn't given one.
+    private static var savedLeader: LeaderIdentity? {
+        get { UserDefaults.standard.data(forKey: "speaker.leader").flatMap { try? JSONDecoder().decode(LeaderIdentity.self, from: $0) } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "speaker.leader") }
+    }
+
+    /// Joins this leader, and only this one from now on; nil joins whichever is nearby.
+    func follow(_ leader: LeaderIdentity?) {
+        Self.savedLeader = leader
+        stop()
+        start(leaderHost: nil)
+    }
+
+    /// Joins the leader at the given address. Without one, joins the saved leader, or the one nearby.
     func start(leaderHost: String?) {
         guard !isOn else { return }
         let output = PhoneOutput()
         let hello = NodeHello(nodeID: Self.nodeID, name: name.isEmpty ? UIDevice.current.name : name, kind: .phone)
-        let node = FollowerNode(hello: hello, outputs: output, leaderHost: leaderHost)
+        let node = FollowerNode(hello: hello, outputs: output, leaderHost: leaderHost, savedLeader: Self.savedLeader) { leader in
+            Task { @MainActor in Self.savedLeader = leader }
+        }
         node.start()
         let updates = Task { [weak self] in
             while !Task.isCancelled {
                 self?.update(node, output)
+                self?.missingLeader = leaderHost == nil && !node.linkStatus.connected ? Self.savedLeader : nil
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
@@ -42,13 +62,15 @@ final class PhoneSpeaker {
         stopPlaying?()
         stopPlaying = nil
         (isOn, isPlaying, status, letter, mapMode) = (false, false, "", nil, false)
+        (leaderChoices, missingLeader) = ([], nil)
     }
 
     private func update(_ node: FollowerNode, _ output: PhoneOutput) {
         let link = node.linkStatus
         letter = link.connected ? output.plan?.letter : nil
         mapMode = link.connected && output.plan?.mapMode == true
-        isPlaying = link.connected && output.problem == nil && output.statuses.allSatisfy(\.playout.locked)
+        isPlaying = link.connected && output.problem == nil && node.status.outputs.allSatisfy(\.playout.locked)
+        leaderChoices = node.leaderChoices
         status = if let problem = output.problem { "Paused: \(problem)" }
             else if !link.connected { link.text.prefix(1).uppercased() + link.text.dropFirst() }
             else if isPlaying, let role = output.plan?.render.role { "Playing: \(role.name)" }
@@ -97,6 +119,13 @@ struct SpeakerScreen: View {
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
+
+            ForEach(speaker.leaderChoices) { leader in
+                Button("Follow \(leader.name)") { speaker.follow(leader) }
+            }
+            if let missing = speaker.missingLeader {
+                Button("Forget \(missing.name)") { speaker.follow(nil) }.font(.footnote)
+            }
             Spacer()
 
             if speaker.isOn {

@@ -1,8 +1,10 @@
 import Foundation
 
 enum SyncConstants {
-    /// Bonjour service advertised by the leader's link listener. TXT: role, http, host.
+    /// Bonjour service advertised by the leader's link listener. TXT: role, id, http, host.
     static let bonjourType = "_syncspeaker._tcp"
+    /// Advertised by the leader's clock listener, only so that macOS accepts pings over peer-to-peer Wi-Fi.
+    static let clockBonjourType = "_syncspeaker._udp"
     static let linkPort: UInt16 = 47810
     static let clockPort: UInt16 = 47811
     static let httpPort: UInt16 = 8080

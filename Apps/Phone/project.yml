@@ -28,6 +28,7 @@ targets:
           - Network/ClockService.swift
           - Network/LinkClient.swift
           - Network/LinkConnection.swift
+          - Network/ListenerStartup.swift
           - Network/WireFormat.swift
           - Audio/Calibration.swift
           - Audio/PlayoutEngine.swift

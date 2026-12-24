@@ -46,11 +46,12 @@ final class LocalHost: SpeakerHost {
 final class FollowerHost: SpeakerHost {
     let hello: NodeHello
     private let connection: LinkConnection
-    private let state = Mutex((status: NodeStatus?.none, listening: (id: UInt64, reply: CheckedContinuation<ChirpReport?, Never>)?.none))
+    private let state: Mutex<(status: NodeStatus?, listening: (id: UInt64, reply: CheckedContinuation<ChirpReport?, Never>)?)>
 
-    init(hello: NodeHello, connection: LinkConnection) {
+    init(hello: NodeHello, connection: LinkConnection, status: NodeStatus? = nil) {
         self.hello = hello
         self.connection = connection
+        state = Mutex((status, nil))
     }
 
     var id: String { hello.nodeID }

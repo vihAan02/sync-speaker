@@ -26,7 +26,7 @@ final class OutputBank: SpeakerOutputs, @unchecked Sendable {
             var kept: [String: AudioOutput] = [:]
             for plan in plans {
                 let output = outputs.removeValue(forKey: plan.output) ?? AudioOutput()
-                if let clockMap { output.engine.setClockMap(clockMap) }
+                output.engine.setClockMap(clockMap)
                 output.engine.apply(plan)
                 kept[plan.output] = output
             }
@@ -54,7 +54,7 @@ final class OutputBank: SpeakerOutputs, @unchecked Sendable {
         queue.sync { all.forEach { $0.run(on: nil) } }
     }
 
-    func setClockMap(_ map: ClockMap) {
+    func setClockMap(_ map: ClockMap?) {
         lock.withLock {
             clockMap = map
             outputs.values.forEach { $0.engine.setClockMap(map) }

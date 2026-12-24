@@ -4,7 +4,8 @@ import Foundation
 // Usage:
 //   SyncSpeaker                                       menu-bar app (role chosen in the menu)
 //   SyncSpeaker --role leader [--source tap|tone|tone71|INPUT] [--web-root DIR] [--volume 0...1]
-//   SyncSpeaker --role follower [--leader-host HOST]
+//   SyncSpeaker --role follower [--leader-host HOST | --any-leader]
+//                                                     --any-leader forgets which leader this Mac follows
 //   SyncSpeaker --capture-test SECONDS OUT.wav        record the system tap to a WAV (diagnostic)
 
 /// The word `offset` places after `name` on the command line.
@@ -32,7 +33,9 @@ if let seconds = option("--capture-test").flatMap(Double.init), let path = optio
     if let name = option("--source"), source == nil {
         fail("no sound input called \(name); there is \(AudioObjectID.inputs().map(\.input.name))")
     }
-    let runner = NodeRunner(settings: SettingsStore(volumeOverride: option("--volume").flatMap(Double.init)))
+    let settings = SettingsStore(volumeOverride: option("--volume").flatMap(Double.init))
+    if CommandLine.arguments.contains("--any-leader") { settings.savedLeader = nil }
+    let runner = NodeRunner(settings: settings)
     do {
         try runner.start(role: role, source: source, leaderHost: option("--leader-host"), webRoot: option("--web-root"))
     } catch {

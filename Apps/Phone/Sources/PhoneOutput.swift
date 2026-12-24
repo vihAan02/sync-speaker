@@ -45,7 +45,7 @@ final class PhoneOutput: SpeakerOutputs, @unchecked Sendable {
         state.withLock { $0.plan = plan }
     }
 
-    func setClockMap(_ map: ClockMap) { engine.setClockMap(map) }
+    func setClockMap(_ map: ClockMap?) { engine.setClockMap(map) }
 
     func ingest(_ header: AudioChunkHeader, _ samples: UnsafeBufferPointer<Float>) {
         engine.ingest(header: header, samples: samples)

@@ -203,7 +203,9 @@ While Mac A is the leader, its other sounds are muted. Only the synced playout i
 
 ### 3. Every other Mac: a follower
 
-Choose **Follower** and allow Local Network. It finds the leader over Bonjour, and within a few seconds the menu shows the link as connected and playout as locked. The first one becomes speaker B, the next C, and so on. If it stays on "searching for leader…", type Mac A's local hostname (from *System Settings › General › Sharing*) into the **Leader host** field.
+Choose **Follower** and allow Local Network. It finds the leader over Bonjour, and within a few seconds the menu shows the link as connected and playout as locked. The first one becomes speaker B, the next C, and so on. If several leaders are nearby, the menu asks which one to follow.
+
+From then on the Mac follows only that leader. To pair it with another one, click **Forget** in its menu. If it keeps searching, see [Troubleshooting](#troubleshooting).
 
 ### 4. Play music
 
@@ -267,7 +269,9 @@ Every Mac remembers its role, and Mac A remembers each speaker's settings and ca
 |---|---|
 | Mac A isn't in the AirPlay list | Check that AirPlay Receiver is on and set to *Anyone on the Same Network*, and that the iPhone is on the same Wi-Fi. |
 | AirPlay connects but nothing plays | Confirm System Audio Recording is allowed, then choose **Off** and **Leader** again. To check capture directly, run `SyncSpeaker.app/Contents/MacOS/SyncSpeaker --capture-test 10 test.wav` while AirPlaying. It reports the peak level it heard. |
-| A follower keeps searching for the leader | Allow Local Network on both Macs and type Mac A's hostname on the follower. If the firewall is on, allow incoming connections for SyncSpeaker on Mac A. |
+| A follower keeps searching for the leader | Allow Local Network on both Macs. If the firewall is on, allow incoming connections for SyncSpeaker on Mac A. If it is searching for the wrong Mac, click **Forget**. On your own Wi-Fi you can also type Mac A's local hostname (from *System Settings › General › Sharing*) into **Leader host** and press Return. Don't do that on public or guest Wi-Fi: the follower then uses only that address, never the direct link. |
+| A follower is connected but silent, and says *waiting for the leader's clock* | This normally takes a second. If it stays that way, something blocks UDP port 47811: allow incoming connections for SyncSpeaker in Mac A's firewall. |
+| "Port … is already in use" | Another SyncSpeaker leader is running on this Mac. Quit it, then choose **Leader** again. |
 | The iPhone app doesn't open anymore, or says it's no longer available | Its 7 days are over. Run `scripts/install-phone.sh` again. |
 | macOS asks for permissions after every update | The app was built without a certificate. See [Install](#install). |
 | A Mac is listed as needing an update | It runs an older SyncSpeaker. Install the same version on every Mac. |
@@ -276,7 +280,7 @@ Every Mac remembers its role, and Mac A remembers each speaker's settings and ca
 | A console shows up but stays silent | Capture cards can't record copy-protected HDMI. On a PS5, turn off *Enable HDCP* in the HDMI settings. Streaming apps stay protected, so take their sound from the TV's headphone output. |
 | A phone or TV browser goes silent | Keep the speaker page open and the screen on. On an iPhone, the app's **Speaker** tab also plays while locked. |
 | Voices sound late or early against the TV picture | See [Known limitations](#known-limitations). |
-| On public or guest Wi-Fi | Keep Wi-Fi on and the Macs within about 10 m of each other, and leave **Leader host** empty so followers find Mac A directly. The menu then reads *connected to … (direct Wi-Fi)*. The web remote, the iPhone app and browser speakers still need a network that lets devices reach each other, so play from Music.app on Mac A or open the remote on Mac A itself. |
+| On public or guest Wi-Fi | Keep Wi-Fi on and the Macs within about 10 m of each other, and leave **Leader host** empty so followers find Mac A directly. If a host is filled in, clear it and press Return. The menu then reads *connected to … (direct Wi-Fi)*. Followers move to normal Wi-Fi by themselves once the Macs can reach each other there. The web remote, the iPhone app and browser speakers still need a network that lets devices reach each other, so play from Music.app on Mac A or open the remote on Mac A itself. |
 | Crackles or dropouts | In the remote's **Speakers** tab, raise *Playout latency* to 500 ms. 5 GHz Wi-Fi also helps. |
 | Doubled or echoey sound | AirPlay to Mac A only, then calibrate twice. For a phone or browser, adjust its **Timing**. |
 | Calibration says the chirps are too quiet | Turn the speakers up, keep them within 5 m of each other with nothing in between, and try again somewhere quieter. |
@@ -305,6 +309,7 @@ B=.build/debug/SyncSpeaker
 $B --capture-test 10 out.wav                      # record the system tap to a WAV
 $B --role leader --source tone --volume 0.2       # alternating L/R tone bursts instead of the tap
 $B --role leader --source "USB Audio Device"      # a sound input, by name
+$B --role follower --any-leader                   # forget the saved leader and join the one nearby
 $B --role follower --leader-host MacBook.local
 ```
 

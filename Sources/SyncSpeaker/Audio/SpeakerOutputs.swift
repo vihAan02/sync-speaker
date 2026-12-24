@@ -4,7 +4,8 @@ import Foundation
 protocol SpeakerOutputs: AnyObject, Sendable {
     /// Opens, closes and adjusts outputs to match what the leader asked for.
     func apply(_ plans: [OutputPlan])
-    func setClockMap(_ map: ClockMap)
+    /// Nil while there is no clock to play by.
+    func setClockMap(_ map: ClockMap?)
     /// Called from one thread.
     func ingest(_ header: AudioChunkHeader, _ samples: UnsafeBufferPointer<Float>)
     func play(_ chirp: ChirpCommand)

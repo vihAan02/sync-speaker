@@ -25,6 +25,15 @@ final class SettingsStore: Sendable {
         set { self["leaderHost"] = newValue }
     }
 
+    /// The only leader to follow when there is no `leaderHost`; nil for whichever is nearby.
+    var savedLeader: LeaderIdentity? {
+        get {
+            let data: Data? = self["savedLeader"]
+            return data.flatMap { try? JSONDecoder().decode(LeaderIdentity.self, from: $0) }
+        }
+        set { self["savedLeader"] = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
     var spatialMode: SpatialMode {
         get { self["spatialMode"].flatMap(SpatialMode.init(rawValue:)) ?? .sweetSpot }
         set { self["spatialMode"] = newValue.rawValue }
@@ -61,7 +70,7 @@ final class SettingsStore: Sendable {
         }
     }
 
-    /// Identifies this Mac to a leader, so its role and timing are remembered.
+    /// Identifies this Mac: to a leader, so its role and timing are remembered, and to followers, so they stay with it.
     var nodeID: String {
         if let id: String = self["nodeID"] { return id }
         let id = UUID().uuidString

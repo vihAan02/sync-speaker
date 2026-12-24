@@ -49,6 +49,8 @@ final class LeaderNode: Node, @unchecked Sendable {
     private var musicState = UIState.Music()
     private var inputs: [UIState.SoundInput] = []
     private var serverError: String?
+    private var linkProblem: String?
+    private var clockProblem: String?
 
     init(settings: SettingsStore, music: MusicController, webRoot: String, source: LeaderSource.Kind) {
         self.settings = settings
@@ -64,8 +66,10 @@ final class LeaderNode: Node, @unchecked Sendable {
         findInputs()
         update()
         local.outputs.settle() // open the output first so our process is excluded from the tap
+        clock.onProblem = { [weak self] problem in self?.lock.withLock { self?.clockProblem = problem } }
         try clock.start()
-        try link.start(serviceName: local.name, hostName: HostNames.localHostName)
+        link.onProblem = { [weak self] problem in self?.lock.withLock { self?.linkProblem = problem } }
+        try link.start(serviceName: local.name, nodeID: settings.nodeID, hostName: HostNames.localHostName)
         do {
             try source.start()
         } catch {
@@ -120,10 +124,14 @@ final class LeaderNode: Node, @unchecked Sendable {
             return "\(speaker.id.rawValue) \(speaker.name)\(speaker.device.map { " (\($0))" } ?? ""): \(speaker.target.role.shortName) · "
                 + (speaker.connected ? "\(playing) · underruns \(speaker.playout.underruns)" : "not connected")
         }
+        if let problem = lock.withLock({ networkProblem }) { lines.append("Network: \(problem)") }
         lines += state.outdated.map { "\($0) needs the same SyncSpeaker version as this Mac" }
         if let message = state.calibration.message { lines.append("Calibration: \(state.calibration.status) — \(message)") }
         return lines
     }
+
+    /// Why other devices can't reach this leader, if they can't. Call with `lock` held.
+    private var networkProblem: String? { linkProblem ?? clockProblem }
 
     private func findInputs() {
         let found = AudioObjectID.inputs().map(\.input)
@@ -293,7 +301,7 @@ final class LeaderNode: Node, @unchecked Sendable {
                 tracking: phoneConnected ? (pose?.tracking.rawValue ?? "waiting") : "disconnected",
                 poseAgeMs: pose == nil ? nil : Double(HostClock.nowNs() - poseReceivedNs) / 1e6,
                 anchored: anchored)
-            capture.error = capture.error ?? serverError
+            capture.error = capture.error ?? networkProblem ?? serverError
             return UIState(
                 leaderName: local.name, addresses: addresses, speakers: speakers, availableOutputs: available, outdated: outdated,
                 room: room, spatialMode: settings.spatialMode, mapMode: mapMode, playoutLatencyMs: latencySetting,

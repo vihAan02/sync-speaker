@@ -45,6 +45,8 @@ private struct MenuContent: View {
     let runner: NodeRunner
     @State private var lines: [String] = []
     @State private var leaderHost = ""
+    @State private var leaderChoices: [LeaderIdentity] = []
+    @State private var savedLeader: LeaderIdentity?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -65,6 +67,18 @@ private struct MenuContent: View {
                     TextField("Leader host (blank = Bonjour)", text: $leaderHost)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(saveLeaderHost)
+                }
+            }
+
+            if runner.role == .follower {
+                ForEach(leaderChoices) { leader in
+                    Button("Follow \(leader.name)") { runner.follow(leader) }
+                }
+                if let savedLeader, leaderHost.isEmpty {
+                    HStack {
+                        Text("Follows only \(savedLeader.name)").font(.caption)
+                        Button("Forget") { runner.follow(nil) }.controlSize(.small)
+                    }
                 }
             }
 
@@ -98,19 +112,21 @@ private struct MenuContent: View {
         .task {
             while !Task.isCancelled {
                 lines = runner.statusLines()
+                leaderChoices = runner.leaderChoices
+                savedLeader = runner.settings.savedLeader
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
     }
 
     private func saveLeaderHost() {
-        runner.settings.leaderHost = leaderHost.isEmpty ? nil : leaderHost
+        runner.follow(host: leaderHost.isEmpty ? nil : leaderHost)
     }
 
     private func select(_ role: NodeRole?) {
         runner.settings.role = role
         guard let role else { return runner.stop() }
-        saveLeaderHost()
+        runner.settings.leaderHost = leaderHost.isEmpty ? nil : leaderHost
         try? runner.start(role: role)
     }
 }

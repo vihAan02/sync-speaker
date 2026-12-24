@@ -126,6 +126,7 @@ typedef struct {
 typedef struct {
     int64_t local, cluster;
     double rate;
+    int32_t valid;
 } clock_map;
 
 typedef struct {
@@ -171,7 +172,6 @@ ss_playout *ss_playout_create(int64_t capacity_frames, int32_t overlay_capacity)
     p->data = calloc((size_t)p->capacity, SS_MAX_CHANNELS * sizeof(float));
     p->overlay_capacity = overlay_capacity;
     p->overlay = calloc((size_t)overlay_capacity, sizeof(float));
-    ss_playout_set_clock_map(p, 0, 0, 1);
     ss_playout_set_render(p, &(ss_render){.gain = 1.0f, .mix = {{0.5f, 0.5f}, {0.5f, 0.5f}}});
     seq_read(&p->target_lock, &p->target, sizeof p->target);
     memcpy(p->mix, p->target.mix, sizeof p->mix);
@@ -220,8 +220,10 @@ void ss_playout_write(ss_playout *p, int64_t index, const float *src, int32_t fr
 }
 
 void ss_playout_set_clock_map(ss_playout *p, int64_t local_ref_ns, int64_t cluster_ref_ns, double rate) {
-    seq_write(&p->clock_lock, &(clock_map){local_ref_ns, cluster_ref_ns, rate}, sizeof(clock_map));
+    seq_write(&p->clock_lock, &(clock_map){local_ref_ns, cluster_ref_ns, rate, 1}, sizeof(clock_map));
 }
+
+void ss_playout_clear_clock_map(ss_playout *p) { seq_write(&p->clock_lock, &(clock_map){0}, sizeof(clock_map)); }
 
 void ss_playout_set_render(ss_playout *p, const ss_render *render) {
     seq_write(&p->target_lock, render, sizeof *render);
@@ -330,8 +332,9 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
     const int64_t d_local = host_ns + p->out_latency_ns + p->trim_ns - p->clock.local;
     const double out_ns = 1e9 / out_rate * rate; // cluster ns per output frame
 
+    // Without a clock map there is no telling when any sample is due.
     anchor a;
-    if (!seq_read(&p->anchor_lock, &a, sizeof a) || !a.valid || a.npf <= 0.0) {
+    if (!p->clock.valid || !seq_read(&p->anchor_lock, &a, sizeof a) || !a.valid || a.npf <= 0.0) {
         p->stats.locked = 0;
         memset(out, 0, (size_t)frames * 2 * sizeof(float));
     } else {
@@ -413,7 +416,7 @@ void ss_playout_render(ss_playout *p, int64_t host_ns, float *out, int32_t frame
     seq_write(&p->stats_lock, &p->stats, sizeof p->stats);
 
     // One-shot overlay, positioned in cluster time independently of the music stream.
-    if (p->overlay_armed) {
+    if (p->clock.valid && p->overlay_armed) {
         const int32_t len = p->overlay_len;
         const double onpf = p->overlay_npf;
         const double t0 = (double)(p->clock.cluster - p->overlay_start) + (double)d_local * rate;

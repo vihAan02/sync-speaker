@@ -32,8 +32,13 @@ final class PlayoutEngine: @unchecked Sendable {
         setMaster(plan.volume)
     }
 
-    func setClockMap(_ map: ClockMap) {
-        ss_playout_set_clock_map(playout, map.localRefNs, map.clusterRefNs, map.rate)
+    /// Silent without a clock map. Call from one thread at a time.
+    func setClockMap(_ map: ClockMap?) {
+        if let map {
+            ss_playout_set_clock_map(playout, map.localRefNs, map.clusterRefNs, map.rate)
+        } else {
+            ss_playout_clear_clock_map(playout)
+        }
     }
 
     func setOutputLatency(seconds: Double) {

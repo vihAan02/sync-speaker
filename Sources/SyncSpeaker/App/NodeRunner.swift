@@ -31,7 +31,8 @@ final class NodeRunner {
         case .leader: LeaderNode(settings: settings, music: music, webRoot: webRoot ?? Self.defaultWebRoot,
                                     source: source ?? settings.soundInput.map { .input($0) } ?? .systemTap)
         case .follower: FollowerNode(hello: NodeHello(nodeID: settings.nodeID, name: HostNames.computerName, kind: .mac),
-                                     outputs: OutputBank(), leaderHost: leaderHost ?? settings.leaderHost)
+                                     outputs: OutputBank(), leaderHost: leaderHost ?? settings.leaderHost,
+                                     savedLeader: settings.savedLeader) { [settings] in settings.savedLeader = $0 }
         }
         do {
             try node.start()
@@ -48,6 +49,28 @@ final class NodeRunner {
         node?.stop()
         node = nil
         role = nil
+    }
+
+    /// Follows only this leader from now on; nil goes back to finding one.
+    func follow(_ leader: LeaderIdentity?) {
+        settings.savedLeader = leader
+        restartFollower()
+    }
+
+    /// Follows the leader at this address instead of finding one; nil goes back to that.
+    func follow(host: String?) {
+        guard host != settings.leaderHost else { return }
+        settings.leaderHost = host
+        restartFollower()
+    }
+
+    private func restartFollower() {
+        if role == .follower { try? start(role: .follower) }
+    }
+
+    /// Leaders nearby that the user can pick from.
+    var leaderChoices: [LeaderIdentity] {
+        (node as? FollowerNode)?.leaderChoices ?? []
     }
 
     func calibrate() {

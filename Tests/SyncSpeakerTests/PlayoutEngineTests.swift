@@ -181,6 +181,25 @@ struct PlayoutSimulation {
         #expect(buffer.firstIndex { $0 > 0.5 } == 960)
     }
 
+    @Test func silentWithoutAClockMap() {
+        var sim = PlayoutSimulation()
+        let start = sim.hostNs
+        sim.engine.setClockMap(nil)
+        // Nor is there any telling when a chirp is due.
+        #expect(sim.engine.scheduleOverlay([1, 1, 1, 1], sampleRate: 48_000, startClusterNs: 0))
+        #expect(sim.run(seconds: 1, startNs: start).allSatisfy { $0.samples.allSatisfy { $0 == 0 } })
+        #expect(!sim.engine.stats().locked)
+        #expect(sim.engine.stats().underruns == 0)
+
+        sim.engine.setClockMap(ClockMap(localRefNs: 0, clusterRefNs: 0, rate: 1))
+        #expect(sim.run(seconds: 1, startNs: start).last!.samples.contains { abs($0) > 0.3 })
+        #expect(sim.engine.stats().locked)
+
+        sim.engine.setClockMap(nil)
+        #expect(sim.run(seconds: 0.1, startNs: start).allSatisfy { $0.samples.allSatisfy { $0 == 0 } })
+        #expect(!sim.engine.stats().locked)
+    }
+
     @Test func epochChangeResetsTimeline() throws {
         var sim = PlayoutSimulation()
         let start = sim.hostNs

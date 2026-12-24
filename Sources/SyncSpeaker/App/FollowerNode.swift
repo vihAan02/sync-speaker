@@ -28,25 +28,38 @@ final class FollowerNode: Node, @unchecked Sendable {
     private let outputs: any SpeakerOutputs
     private let link: LinkClient
     private let clock = ClockClient()
-    private let linkState = Mutex((text: LinkClient.searching, connected: false, targets: [OutputPlan]()))
-    private let clockState = Mutex((map: ClockMap?.none, stats: ClockStats()))
+    private let linkState: Mutex<(state: LinkClient.State, connected: Bool, targets: [OutputPlan])>
+    private let clockState = Mutex((map: ClockMap?.none, stats: ClockStats(), updatedNs: Int64(0)))
     private var timer: DispatchSourceTimer?
 
-    init(hello: NodeHello, outputs: any SpeakerOutputs, leaderHost: String?) {
+    /// Without a new clock map for this long, the clock no longer counts as synced. There is normally one every 1.6 s.
+    private static let staleClockNs: Int64 = 10_000_000_000
+
+    /// - Parameters:
+    ///   - leaderHost: joins the leader at this address instead of finding one nearby.
+    ///   - savedLeader: the only leader to join. If nil, joins the one nearby, or waits for a choice if there are several.
+    ///   - onPaired: called with the leader to save.
+    init(hello: NodeHello, outputs: any SpeakerOutputs, leaderHost: String?, savedLeader: LeaderIdentity?,
+         onPaired: @escaping @Sendable (LeaderIdentity) -> Void) {
         self.outputs = outputs
-        link = LinkClient(hello: hello, fixedHost: leaderHost)
+        link = LinkClient(hello: hello, fixedHost: leaderHost, savedLeader: savedLeader)
+        link.onPaired = onPaired
+        linkState = Mutex((.searching(savedLeader), false, []))
     }
 
     func start() {
         clock.onUpdate = { [weak self] map, stats in
             self?.outputs.setClockMap(map)
-            self?.clockState.withLock { $0 = (map, stats) }
+            self?.clockState.withLock { $0 = (map, stats, HostClock.nowNs()) }
         }
         link.onLeader = { [weak self] leader in
-            self?.linkState.withLock { ($0.connected, $0.targets) = (leader != nil, []) }
+            self?.linkState.withLock {
+                $0.connected = leader != nil
+                if leader?.isHandover != true { $0.targets = [] }
+            }
             if let leader { self?.clock.start(leader) } else { self?.clock.stop() }
         }
-        link.onStatus = { [weak self] status in self?.linkState.withLock { $0.text = status } }
+        link.onStateChange = { [weak self] state in self?.linkState.withLock { $0.state = state } }
         link.onAudio = { [weak self] chunk in
             guard let (header, samples) = AudioChunkHeader.decode(chunk) else { return }
             samples.withUnsafeBufferPointer { self?.outputs.ingest(header, $0) }
@@ -64,7 +77,15 @@ final class FollowerNode: Node, @unchecked Sendable {
     }
 
     /// How the connection to the leader stands.
-    var linkStatus: (text: String, connected: Bool) { linkState.withLock { ($0.text, $0.connected) } }
+    var linkStatus: (text: String, connected: Bool) { linkState.withLock { ($0.state.text, $0.connected) } }
+    /// Leaders nearby that it won't join unless the user picks one.
+    var leaderChoices: [LeaderIdentity] {
+        switch linkState.withLock({ $0.state }) {
+        case .searching(_, let others): others
+        case .choosing(let leaders): leaders
+        case .connecting, .connected: []
+        }
+    }
     var targets: Set<ScreenTarget> {
         let plans = linkState.withLock { $0.targets }
         guard !plans.isEmpty else { return [] }
@@ -74,8 +95,15 @@ final class FollowerNode: Node, @unchecked Sendable {
         })
     }
 
-    private var status: NodeStatus {
-        NodeStatus(clock: clockState.withLock { $0.stats }, outputs: outputs.statuses, devices: outputs.devices)
+    var status: NodeStatus {
+        var status = NodeStatus(clock: clockState.withLock { $0.stats }, outputs: outputs.statuses, devices: outputs.devices)
+        // An output only knows how well it follows its clock map, not whether that map is still right.
+        if !isClockSynced { for i in status.outputs.indices { status.outputs[i].playout.locked = false } }
+        return status
+    }
+
+    private var isClockSynced: Bool {
+        clockState.withLock { $0.map != nil && HostClock.nowNs() - $0.updatedNs < Self.staleClockNs }
     }
 
     func statusLines() -> [String] {
@@ -83,8 +111,10 @@ final class FollowerNode: Node, @unchecked Sendable {
         let clock = status.clock
         return [
             "Link: \(linkStatus.text)",
-            String(format: "Clock: offset %.3f ms · jitter %.3f ms · rtt %.1f ms · %.1f ppm",
-                   clock.offsetMs, clock.jitterMs, clock.rttMs, clock.skewPpm),
+            isClockSynced
+                ? String(format: "Clock: offset %.3f ms · jitter %.3f ms · rtt %.1f ms · %.1f ppm",
+                         clock.offsetMs, clock.jitterMs, clock.rttMs, clock.skewPpm)
+                : "Clock: waiting for the leader's clock",
         ] + status.outputs.map { output in
             let playout = output.playout
             return String(format: "%@: %@ · err %.3f ms · %.0f ppm · buffer %.0f ms · underruns %d", output.device?.name ?? "Not connected",
@@ -100,10 +130,11 @@ final class FollowerNode: Node, @unchecked Sendable {
         case .chirp(let chirp):
             outputs.play(chirp)
         case .listen(let command):
-            Task {
-                let map = clockState.withLock { $0.map }
-                link.send(.heard(await outputs.listen(command) { map?.toLocal($0) ?? $0 }))
+            // Without a clock map there is no telling when to listen.
+            guard let map = clockState.withLock({ $0.map }) else {
+                return link.send(.heard(ChirpReport(id: command.id, error: "not in step with the leader yet")))
             }
+            Task { link.send(.heard(await outputs.listen(command) { map.toLocal($0) })) }
         case .hello, .status, .heard:
             break
         }
