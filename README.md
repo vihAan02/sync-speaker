@@ -105,7 +105,7 @@ flowchart LR
   class Y you
 ```
 
-1. **Capture.** Mac A taps its own system audio and mutes the normal output, so only the synced version is heard ([`SystemAudioTap.swift`](Sources/AudioIO/SystemAudioTap.swift)).
+1. **Capture.** Mac A taps its own system audio and mutes the normal output, so only the synced version is heard ([`SystemAudioTap.swift`](Sources/SyncSpeaker/Audio/SystemAudioTap.swift)).
 2. **Stamp and send.** Every 10 ms chunk carries the exact time it should leave the speakers. Mac A keeps a copy and streams the same chunk to Mac B.
 3. **Play.** Both Macs run the same playout engine ([`cdsp.c`](Sources/CDSP/cdsp.c)). It compares where playback is with where it should be, and nudges the speed by up to ±200 ppm to stay there.
 
@@ -113,19 +113,19 @@ flowchart LR
 
 <img src="assets/clock_sync.svg" width="100%" alt="Clock sync. Left: a ping leaves the follower at t1, reaches the leader at t2, and the reply goes back from t3 to t4. Right: sixteen illustrative round-trip times, with only the shortest one kept. Offset is the average of t2 minus t1 and t3 minus t4." />
 
-Two computers never share a clock, and their crystals tick at slightly different speeds. Mac B pings Mac A and works out the gap from four timestamps. Wi-Fi delays make most pings unreliable, so only the fastest of each 16 counts. A line fitted through those gives both the offset and the drift ([`ClockEstimator.swift`](Sources/ClockSync/ClockEstimator.swift)).
+Two computers never share a clock, and their crystals tick at slightly different speeds. Mac B pings Mac A and works out the gap from four timestamps. Wi-Fi delays make most pings unreliable, so only the fastest of each 16 counts. A line fitted through those gives both the offset and the drift ([`ClockEstimator.swift`](Sources/SyncSpeaker/Network/ClockEstimator.swift)).
 
 ### Measuring the room
 
 <img src="assets/calibration.svg" width="100%" alt="Calibration. Both Macs record a rising chirp from A and a falling chirp from B. In the worked example Mac A measures 258.8 ms between them and Mac B 247.2 ms, which gives a spacing of 2.00 m and shows B playing 3.0 ms late." />
 
-Matching clocks isn't enough if one Mac's speakers respond later than the other's. Each Mac plays a chirp while both listen. Each Mac hears its own chirp right away and the other's only after it crosses the room, so the **difference** between the two measurements gives the spacing and the **average** gives the leftover timing error, which is then trimmed ([`TwoWaySolver.swift`](Sources/Calibration/TwoWaySolver.swift)).
+Matching clocks isn't enough if one Mac's speakers respond later than the other's. Each Mac plays a chirp while both listen. Each Mac hears its own chirp right away and the other's only after it crosses the room, so the **difference** between the two measurements gives the spacing and the **average** gives the leftover timing error, which is then trimmed ([`Calibration.swift`](Sources/SyncSpeaker/Audio/Calibration.swift)).
 
 ### Following you
 
 <img src="assets/spatial.svg" width="100%" alt="Spatial rendering. As the listener walks 3 m from left to right in front of two Macs 2 m apart, the nearer Mac is delayed by up to 3.5 ms and lowered by up to 4.3 dB while the farther one stays at 0 ms and 0 dB. In the center both are equal." />
 
-The iPhone scans the room once, you tap each MacBook to place it, and then it reports your position as you move. The planner delays and lowers the nearer Mac so both arrive together at matching levels, sends left and right to whichever Mac is on that side, and falls back to mono when they line up from where you stand ([`RenderPlanner.swift`](Sources/SpatialPlanner/RenderPlanner.swift)).
+The iPhone scans the room once, you tap each MacBook to place it, and then it reports your position as you move. The planner delays and lowers the nearer Mac so both arrive together at matching levels, sends left and right to whichever Mac is on that side, and falls back to mono when they line up from where you stand ([`RenderPlanner.swift`](Sources/SyncSpeaker/Spatial/RenderPlanner.swift)).
 
 ## Install
 
@@ -256,22 +256,19 @@ To work on the web remote, run `npm install && npm run dev` in `web/`. The Vite 
 
 ```
 .
-├── Apps/
-│   ├── Mac/              menu-bar app: leader and follower
-│   └── Phone/            iPhone app: room scan and tracking
 ├── Sources/
-│   ├── AudioIO/          system audio tap, mic, speaker output
-│   ├── CDSP/             real-time playout kernel (C)
-│   ├── Playout/          playout engine, stream timestamps
-│   ├── ClockSync/        clock offset and drift estimator
-│   ├── Calibration/      chirps and two-way solver
-│   ├── SpatialPlanner/   delay, gain and channel per Mac
-│   ├── SyncProtocol/     messages and audio frames
-│   ├── Transport/        TCP link, UDP clock, Bonjour
-│   ├── ControlServer/    HTTP and WebSocket server
-│   └── MusicControl/     Music.app control
-├── Tests/                unit tests
+│   ├── SyncSpeaker/      the Mac app
+│   │   ├── App/          menu bar, leader, follower, Music.app control
+│   │   ├── Audio/        system tap, mic, playout engine, calibration
+│   │   ├── Network/      clock sync, TCP link, Bonjour, web server
+│   │   ├── Protocol/     messages shared with the iPhone app
+│   │   └── Spatial/      delay, gain and channel per Mac
+│   └── CDSP/             real-time playout kernel (C)
+├── Apps/
+│   ├── Mac/              Info.plist and entitlements
+│   └── Phone/            iPhone app: room scan and tracking
 ├── web/                  browser remote (React)
+├── Tests/                unit tests
 ├── docs/                 setup guide
 ├── scripts/              build and test
 └── assets/               README figures (make_figures.py)

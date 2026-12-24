@@ -6,17 +6,13 @@ options:
   bundleIdPrefix: dev.syncspeaker
   deploymentTarget:
     iOS: "18.0"
-packages:
-  SyncSpeaker:
-    path: ../..
 targets:
   SyncSpeakerPhone:
     type: application
     platform: iOS
-    sources: [Sources]
-    dependencies:
-      - package: SyncSpeaker
-        product: SyncProtocol
+    sources:
+      - Sources
+      - path: ../../Sources/SyncSpeaker/Protocol # message types shared with the Mac app
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.syncspeaker.phone

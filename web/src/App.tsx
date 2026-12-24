@@ -1,34 +1,27 @@
 import { animate } from "animejs";
-import { AudioLines, Map as MapIcon, Play, WifiOff } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LibrarySheet } from "@/components/library-sheet";
-import { PlayView } from "@/components/play-view";
-import { RoomView } from "@/components/room-view";
-import { SpeakersView } from "@/components/speakers-view";
-import { StatusBadge } from "@/components/status-badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Toaster } from "@/components/ui/sonner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useLeader, type ConnectionStatus } from "@/lib/leader";
-import { ms } from "@/lib/motion";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
+import { AudioLines, Map as MapIcon, OctagonX, Play, WifiOff } from "lucide-react";
+import { Tabs } from "radix-ui";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Toaster } from "sonner";
+import { useLeader, type ConnectionStatus } from "./leader";
+import { LibrarySheet } from "./library-sheet";
+import { ms } from "./motion";
+import { PlayView } from "./play-view";
+import { RoomView } from "./room-view";
+import { SpeakersView } from "./speakers-view";
+import { Skeleton, StatusBadge, type Tone } from "./ui";
 
 const TABS = [
   { value: "play", label: "Play", icon: Play },
   { value: "room", label: "Room", icon: MapIcon },
   { value: "speakers", label: "Speakers", icon: AudioLines },
-] as const;
-type Tab = (typeof TABS)[number]["value"];
-
-function initialTab(): Tab {
-  const hash = location.hash.slice(1);
-  return TABS.some((t) => t.value === hash) ? (hash as Tab) : "play";
-}
+];
 
 export function App() {
   const leader = useLeader();
   const { state, status, send } = leader;
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [tab, setTab] = useState(() => TABS.find((t) => `#${t.value}` === location.hash)?.value ?? "play");
   const [libraryOpen, setLibraryOpen] = useState(false);
 
   useEffect(() => {
@@ -36,7 +29,7 @@ export function App() {
   }, [tab]);
 
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-dvh gap-0">
+    <Tabs.Root value={tab} onValueChange={setTab} className="flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-xl items-center justify-between gap-3 px-4 pt-[calc(env(safe-area-inset-top)+16px)] pb-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <Mark />
@@ -52,22 +45,22 @@ export function App() {
 
       <main
         className={cn(
-          "mx-auto w-full max-w-xl px-4 pb-[calc(env(safe-area-inset-bottom)+104px)] transition-opacity",
+          "mx-auto w-full max-w-xl px-4 pb-[calc(env(safe-area-inset-bottom)+104px)] text-sm transition-opacity",
           status === "offline" && "pointer-events-none opacity-50",
         )}
         aria-busy={!state}
       >
         {state ? (
           <>
-            <TabsContent value="play">
+            <Tabs.Content value="play" className="outline-none">
               <PlayView state={state} send={send} onOpenLibrary={() => setLibraryOpen(true)} />
-            </TabsContent>
-            <TabsContent value="room">
+            </Tabs.Content>
+            <Tabs.Content value="room" className="outline-none">
               <RoomView state={state} send={send} />
-            </TabsContent>
-            <TabsContent value="speakers">
+            </Tabs.Content>
+            <Tabs.Content value="speakers" className="outline-none">
               <SpeakersView state={state} send={send} />
-            </TabsContent>
+            </Tabs.Content>
             <LibrarySheet open={libraryOpen} onOpenChange={setLibraryOpen} leader={leader} leaderName={state.leaderName} />
           </>
         ) : (
@@ -76,23 +69,29 @@ export function App() {
       </main>
 
       <Dock tab={tab} />
-      <Toaster position="top-center" />
-    </Tabs>
+      <Toaster
+        theme="system"
+        position="top-center"
+        icons={{ error: <OctagonX className="size-4" /> }}
+        style={{
+          "--normal-bg": "var(--card)",
+          "--normal-text": "var(--foreground)",
+          "--normal-border": "var(--border)",
+          "--border-radius": "0.5rem",
+        } as CSSProperties}
+      />
+    </Tabs.Root>
   );
 }
 
 /** Floating tab bar. The highlight slides to the active tab. */
-function Dock({ tab }: { tab: Tab }) {
+function Dock({ tab }: { tab: string }) {
   const indicator = useRef<HTMLSpanElement>(null);
-  const index = TABS.findIndex((t) => t.value === tab);
   const mounted = useRef(false);
+  const index = TABS.findIndex((t) => t.value === tab);
 
   useLayoutEffect(() => {
-    animate(indicator.current!, {
-      translateX: `${index * 100}%`,
-      duration: mounted.current ? ms(380) : 0,
-      ease: "outExpo",
-    });
+    animate(indicator.current!, { translateX: `${index * 100}%`, duration: mounted.current ? ms(380) : 0, ease: "outExpo" });
     mounted.current = true;
   }, [index]);
 
@@ -101,30 +100,29 @@ function Dock({ tab }: { tab: Tab }) {
       aria-label="Sections"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+12px)]"
     >
-      <TabsList className="pointer-events-auto relative grid w-full max-w-80 grid-cols-3 rounded-full bg-card/85 p-1 shadow-dock ring-1 ring-foreground/10 backdrop-blur-md group-data-horizontal/tabs:h-auto">
-        <span
-          ref={indicator}
-          aria-hidden
-          className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-muted dark:bg-secondary"
-        />
+      <Tabs.List className="pointer-events-auto relative grid w-full max-w-80 grid-cols-3 rounded-full bg-card/85 p-1 shadow-dock ring-1 ring-foreground/10 backdrop-blur-md">
+        <span ref={indicator} aria-hidden className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-muted" />
         {TABS.map(({ value, label, icon: Icon }) => (
-          <TabsTrigger
+          <Tabs.Trigger
             key={value}
             value={value}
-            className="relative z-10 h-12 flex-col gap-0.5 rounded-full border-0 text-[11px] font-medium data-active:bg-transparent data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent [&_svg:not([class*='size-'])]:size-[18px]"
+            className="relative z-10 inline-flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium whitespace-nowrap text-foreground/60 transition-all hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring data-[state=active]:text-foreground data-[state=active]:shadow-sm dark:text-muted-foreground dark:hover:text-foreground"
           >
-            <Icon aria-hidden />
+            <Icon aria-hidden className="size-[18px]" />
             {label}
-          </TabsTrigger>
+          </Tabs.Trigger>
         ))}
-      </TabsList>
+      </Tabs.List>
     </nav>
   );
 }
 
 function Connection({ status }: { status: ConnectionStatus }) {
-  const tone = status === "live" ? "success" : status === "offline" ? "destructive" : "neutral";
-  const label = status === "live" ? "Live" : status === "offline" ? "Offline" : "Connecting";
+  const [label, tone] = ({
+    live: ["Live", "success"],
+    offline: ["Offline", "destructive"],
+    connecting: ["Connecting", "neutral"],
+  } satisfies Record<ConnectionStatus, [string, Tone]>)[status] as [string, Tone];
   return (
     <div role="status" aria-label={`Leader connection: ${label}`}>
       <StatusBadge tone={tone}>{label}</StatusBadge>
@@ -142,7 +140,7 @@ function Loading({ offline }: { offline: boolean }) {
         <Skeleton className="h-4 w-2/5" />
       </div>
       {offline ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <p className="flex items-center gap-2 text-muted-foreground">
           <WifiOff aria-hidden className="size-4" />
           Can’t reach the leader. Retrying…
         </p>

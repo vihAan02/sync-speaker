@@ -2,7 +2,6 @@ import ARKit
 import Foundation
 import Observation
 import simd
-import SyncProtocol
 
 /// ARKit world tracking in three steps: scan the room into a map, place the MacBooks by tapping them in the camera
 /// view, then stream the listener's position and facing direction to the leader while they walk around.
@@ -23,13 +22,6 @@ final class RoomTracker: NSObject {
         case listening
     }
 
-    /// Mirrors `ARFrame.WorldMappingStatus`: how much of the visible space ARKit has mapped.
-    enum Mapping: Int, Comparable {
-        case notAvailable, limited, extending, mapped
-
-        static func < (a: Mapping, b: Mapping) -> Bool { a.rawValue < b.rawValue }
-    }
-
     nonisolated static let isSupported = ARWorldTrackingConfiguration.isSupported
     /// LiDAR devices reconstruct a full room mesh; the rest detect flat planes.
     nonisolated static let supportsMesh = ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh)
@@ -37,7 +29,8 @@ final class RoomTracker: NSObject {
     let session = ARSession()
     private(set) var phase: Phase = .scanning
     private(set) var tracking: Tracking = .notStarted
-    private(set) var mapping: Mapping = .notAvailable
+    /// How much of the visible space ARKit has mapped.
+    private(set) var mapping: ARFrame.WorldMappingStatus = .notAvailable
     /// Square meters of reconstructed surface: mesh on LiDAR devices, detected planes otherwise.
     private(set) var surfaceArea: Float = 0
     private(set) var position = SIMD3<Float>(0, 0, 0)
@@ -67,16 +60,18 @@ final class RoomTracker: NSObject {
     }
 
     var isReadyToPlace: Bool {
-        tracking == .normal && (mapping >= .extending || surfaceArea >= 3)
+        tracking == .normal && (mapping == .extending || mapping == .mapped || surfaceArea >= 3)
     }
+
+    var allPlaced: Bool { anchors.count == SpeakerID.allCases.count }
 
     var anchorSpacing: Float? {
         guard let a = anchors[.a], let b = anchors[.b] else { return nil }
-        return simd_distance(SIMD2(a.x, a.z), SIMD2(b.x, b.z))
+        return simd_distance(a.ground, b.ground)
     }
 
     func distance(to speaker: SpeakerID) -> Float? {
-        anchors[speaker].map { simd_distance(SIMD2($0.x, $0.z), SIMD2(position.x, position.z)) }
+        anchors[speaker].map { simd_distance($0.ground, position.ground) }
     }
 
     // MARK: Phases
@@ -90,10 +85,6 @@ final class RoomTracker: NSObject {
         }
         phase = hasSavedRoom ? .choose : .scanning
         session.run(Self.configuration())
-    }
-
-    func pause() {
-        session.pause()
     }
 
     /// Forgets the speakers and maps the room from scratch.
@@ -122,21 +113,17 @@ final class RoomTracker: NSObject {
         }
     }
 
-    func finishScanning() {
-        phase = .placing
-    }
-
     /// Back to scanning without losing the map or the placed speakers.
     func scanMore() {
         phase = .scanning
     }
 
-    func editSpeakers() {
+    func placeSpeakers() {
         phase = .placing
     }
 
     func startListening() {
-        guard anchors.count == SpeakerID.allCases.count else { return }
+        guard allPlaced else { return }
         phase = .listening
         onMessage?(.spatialMode(.sweetSpot))
         saveRoom()
@@ -147,24 +134,19 @@ final class RoomTracker: NSObject {
     /// Drops a speaker marker at a point in the room, e.g. where the user tapped the MacBook on screen.
     func placeSpeaker(_ speaker: SpeakerID, at point: SIMD3<Float>) {
         // Turn the marker's screen toward the phone, the way the real MacBook faces the person placing it.
-        var toPhone = SIMD2(position.x - point.x, position.z - point.z)
+        var toPhone = (position - point).ground
         if simd_length(toPhone) < 0.05 { toPhone = -forward }
         var transform = simd_float4x4(simd_quatf(angle: atan2(toPhone.x, toPhone.y), axis: [0, 1, 0]))
         transform.columns.3 = SIMD4(point, 1)
 
         awaitingRestoredSpeakers = false
         if let old = speakerAnchors[speaker] { session.remove(anchor: old) }
-        let anchor = ARAnchor(name: Self.anchorName(for: speaker), transform: transform)
+        let anchor = ARAnchor(name: Self.anchorPrefix + speaker.rawValue, transform: transform)
         speakerAnchors[speaker] = anchor
         anchors[speaker] = point
         session.add(anchor: anchor)
         sendAnchor(speaker, force: true)
         if phase == .listening { saveRoom() }
-    }
-
-    /// The original method: hold the phone against the MacBook and use the phone's own position.
-    func placeSpeakerAtPhone(_ speaker: SpeakerID) {
-        placeSpeaker(speaker, at: position)
     }
 
     func setLocked(_ value: Bool) {
@@ -177,26 +159,19 @@ final class RoomTracker: NSObject {
         guard phase != .choose, phase != .relocalizing, Self.isSupported else { return [] }
         sentAnchors = [:]
         var messages: [PhoneMessage] = [.resetRoom]
-        for speaker in SpeakerID.allCases where anchors[speaker] != nil {
-            messages.append(.anchor(anchorMessage(speaker)))
-            sentAnchors[speaker] = anchors[speaker]
+        for speaker in SpeakerID.allCases {
+            guard let p = anchors[speaker] else { continue }
+            messages.append(.anchor(SpeakerAnchor(speaker: speaker, position: p.doubles)))
+            sentAnchors[speaker] = p
         }
         messages.append(.lock(locked))
         return messages
     }
 
-    nonisolated static func anchorName(for speaker: SpeakerID) -> String {
-        "syncspeaker.\(speaker.rawValue)"
-    }
+    private nonisolated static let anchorPrefix = "syncspeaker."
 
     nonisolated static func speaker(for anchor: ARAnchor) -> SpeakerID? {
-        guard let name = anchor.name, name.hasPrefix("syncspeaker.") else { return nil }
-        return SpeakerID(rawValue: String(name.dropFirst("syncspeaker.".count)))
-    }
-
-    private func anchorMessage(_ speaker: SpeakerID) -> SpeakerAnchor {
-        let p = anchors[speaker] ?? .zero
-        return SpeakerAnchor(speaker: speaker, position: [Double(p.x), Double(p.y), Double(p.z)])
+        SpeakerID(name: anchor.name, prefix: anchorPrefix)
     }
 
     /// Sends a speaker position when it is new or ARKit has refined it by more than 2 cm.
@@ -204,7 +179,7 @@ final class RoomTracker: NSObject {
         guard let p = anchors[speaker], phase != .choose, phase != .relocalizing else { return }
         if !force, let sent = sentAnchors[speaker], simd_distance(sent, p) < 0.02 { return }
         sentAnchors[speaker] = p
-        onMessage?(.anchor(anchorMessage(speaker)))
+        onMessage?(.anchor(SpeakerAnchor(speaker: speaker, position: p.doubles)))
     }
 
     private func clearRoom() {
@@ -268,7 +243,7 @@ final class RoomTracker: NSObject {
 
     // MARK: Session updates
 
-    fileprivate func update(transform: simd_float4x4, tracking: Tracking, mapping: Mapping, timestamp: TimeInterval) {
+    private func update(transform: simd_float4x4, tracking: Tracking, mapping: ARFrame.WorldMappingStatus, timestamp: TimeInterval) {
         if self.tracking != tracking { self.tracking = tracking }
         if self.mapping != mapping { self.mapping = mapping }
         if tracking == .normal {
@@ -276,48 +251,41 @@ final class RoomTracker: NSObject {
             if phase == .relocalizing { didRelocalize() }
         }
 
-        let column = transform.columns.3
-        position = SIMD3(column.x, column.y, column.z)
+        position = transform.position
         // The back camera looks along its -Z axis, the direction the user faces while holding the phone.
         let back = transform.columns.2
         let horizontal = SIMD2(-back.x, -back.z)
         if simd_length(horizontal) > 0.2 { forward = simd_normalize(horizontal) }
 
         // Poses only mean something to the planner once both speakers are in this session's coordinates.
-        guard phase == .placing || phase == .listening, anchors.count == SpeakerID.allCases.count,
-              timestamp - lastSent >= 1.0 / 30, !locked else { return }
+        guard phase == .placing || phase == .listening, allPlaced, timestamp - lastSent >= 1.0 / 30, !locked else { return }
         lastSent = timestamp
-        let state: ListenerPose.Tracking
-        switch tracking {
-        case .normal: state = .normal
-        case .limited: state = .limited
-        case .notAvailable, .notStarted: state = .notAvailable
+        let state: ListenerPose.Tracking = switch tracking {
+        case .normal: .normal
+        case .limited: .limited
+        case .notAvailable, .notStarted: .notAvailable
         }
-        onMessage?(.pose(ListenerPose(
-            position: [Double(position.x), Double(position.y), Double(position.z)],
-            forward: [Double(forward.x), Double(forward.y)],
-            tracking: state)))
+        onMessage?(.pose(ListenerPose(position: position.doubles, forward: [Double(forward.x), Double(forward.y)], tracking: state)))
     }
 
     private func didRelocalize() {
-        let complete = anchors.count == SpeakerID.allCases.count
-        phase = complete ? .listening : .placing
-        awaitingRestoredSpeakers = !complete
+        phase = allPlaced ? .listening : .placing
+        awaitingRestoredSpeakers = !allPlaced
         roomNotice = "Room restored."
         leaderSync().forEach { onMessage?($0) }
     }
 
-    fileprivate func ingest(_ added: [ARAnchor]) {
+    private func ingest(_ added: [ARAnchor]) {
         var areaChanged = false
         for anchor in added {
             if let speaker = Self.speaker(for: anchor) {
                 // A replaced marker can still report once; only follow the current one.
                 if let current = speakerAnchors[speaker], current.identifier != anchor.identifier { continue }
                 speakerAnchors[speaker] = anchor
-                let p = SIMD3(anchor.transform.columns.3.x, anchor.transform.columns.3.y, anchor.transform.columns.3.z)
+                let p = anchor.transform.position
                 if anchors[speaker].map({ simd_distance($0, p) > 0.002 }) ?? true { anchors[speaker] = p }
                 sendAnchor(speaker)
-                if awaitingRestoredSpeakers, phase == .placing, anchors.count == SpeakerID.allCases.count {
+                if awaitingRestoredSpeakers, phase == .placing, allPlaced {
                     awaitingRestoredSpeakers = false
                     phase = .listening
                 }
@@ -332,7 +300,7 @@ final class RoomTracker: NSObject {
         if areaChanged { surfaceArea = surfaceAreas.values.reduce(0, +) }
     }
 
-    fileprivate func remove(_ removed: [ARAnchor]) {
+    private func remove(_ removed: [ARAnchor]) {
         for anchor in removed {
             if let speaker = Self.speaker(for: anchor), speakerAnchors[speaker]?.identifier == anchor.identifier {
                 speakerAnchors[speaker] = nil
@@ -342,77 +310,69 @@ final class RoomTracker: NSObject {
         }
         surfaceArea = surfaceAreas.values.reduce(0, +)
     }
-
-    fileprivate func setInterrupted(_ value: Bool) {
-        interrupted = value
-    }
-
-    fileprivate func fail(_ error: Error) {
-        failure = (error as? ARError)?.code == .cameraUnauthorized
-            ? "Camera access is off. Turn it on in Settings › SyncSpeaker to map the room."
-            : error.localizedDescription
-    }
 }
 
 extension RoomTracker: ARSessionDelegate {
     // ARSession delivers delegate callbacks on the main queue by default.
 
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        let transform = frame.camera.transform
-        let timestamp = frame.timestamp
-        let tracking = Self.tracking(from: frame.camera.trackingState)
-        let mapping: Mapping = switch frame.worldMappingStatus {
-        case .limited: .limited
-        case .extending: .extending
-        case .mapped: .mapped
-        default: .notAvailable
+        let (transform, mapping, timestamp) = (frame.camera.transform, frame.worldMappingStatus, frame.timestamp)
+        let tracking: Tracking = switch frame.camera.trackingState {
+        case .normal: .normal
+        case .notAvailable: .notAvailable
+        case .limited(.initializing): .limited("initializing")
+        case .limited(.excessiveMotion): .limited("moving too fast")
+        case .limited(.insufficientFeatures): .limited("point at a textured surface")
+        case .limited(.relocalizing): .limited("relocalizing")
+        case .limited: .limited("limited")
         }
-        MainActor.assumeIsolated {
-            self.update(transform: transform, tracking: tracking, mapping: mapping, timestamp: timestamp)
-        }
+        MainActor.assumeIsolated { update(transform: transform, tracking: tracking, mapping: mapping, timestamp: timestamp) }
     }
 
     nonisolated func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
-        MainActor.assumeIsolated { self.ingest(anchors) }
+        MainActor.assumeIsolated { ingest(anchors) }
     }
 
     nonisolated func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
-        MainActor.assumeIsolated { self.ingest(anchors) }
+        MainActor.assumeIsolated { ingest(anchors) }
     }
 
     nonisolated func session(_ session: ARSession, didRemove anchors: [ARAnchor]) {
-        MainActor.assumeIsolated { self.remove(anchors) }
-    }
-
-    nonisolated static func tracking(from state: ARCamera.TrackingState) -> Tracking {
-        switch state {
-        case .normal:
-            return .normal
-        case .notAvailable:
-            return .notAvailable
-        case .limited(let reason):
-            let text: String
-            switch reason {
-            case .initializing: text = "initializing"
-            case .excessiveMotion: text = "moving too fast"
-            case .insufficientFeatures: text = "point at a textured surface"
-            case .relocalizing: text = "relocalizing"
-            @unknown default: text = "limited"
-            }
-            return .limited(text)
-        }
+        MainActor.assumeIsolated { remove(anchors) }
     }
 
     nonisolated func session(_ session: ARSession, didFailWithError error: Error) {
-        MainActor.assumeIsolated { self.fail(error) }
+        MainActor.assumeIsolated {
+            failure = (error as? ARError)?.code == .cameraUnauthorized
+                ? "Camera access is off. Turn it on in Settings › SyncSpeaker to map the room."
+                : error.localizedDescription
+        }
     }
 
     nonisolated func sessionWasInterrupted(_ session: ARSession) {
-        MainActor.assumeIsolated { self.setInterrupted(true) }
+        MainActor.assumeIsolated { interrupted = true }
     }
 
     nonisolated func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool {
         true
+    }
+}
+
+extension SIMD3<Float> {
+    /// The horizontal (x, z) part.
+    var ground: SIMD2<Float> { SIMD2(x, z) }
+    var doubles: [Double] { [Double(x), Double(y), Double(z)] }
+}
+
+extension simd_float4x4 {
+    var position: SIMD3<Float> { SIMD3(columns.3.x, columns.3.y, columns.3.z) }
+}
+
+extension SpeakerID {
+    /// Reads the speaker back from a node or anchor name like "marker.A".
+    init?(name: String?, prefix: String) {
+        guard let name, name.hasPrefix(prefix) else { return nil }
+        self.init(rawValue: String(name.dropFirst(prefix.count)))
     }
 }
 
