@@ -1,4 +1,3 @@
-import CDSP
 import CoreAudio
 import Foundation
 
@@ -9,17 +8,12 @@ import Foundation
 /// (such as BlackHole 16ch set to 7.1), the tap reads that device's channels instead and keeps the surround sound.
 ///
 /// Requires macOS 14.4+, `NSAudioCaptureUsageDescription`, and the user's "System Audio Recording" grant.
-final class SystemAudioTap: @unchecked Sendable {
-    static let maxBlockFrames = 4096
-
+final class SystemAudioTap: SoundCapture, @unchecked Sendable {
     private(set) var sampleRate = 0.0
-    /// 2, or 8 in the channel order of `AudioChunkHeader.channels`.
-    let channels: Int
-    var droppedBlocks: Int { Int(ss_block_fifo_dropped(fifo)) }
+    var channels: Int { queue.channels }
+    var droppedBlocks: Int { queue.dropped }
 
-    /// Filled on the IO thread; drain with `pop`.
-    private let fifo: OpaquePointer
-    private let scratch: UnsafeMutablePointer<Float>
+    private let queue: BlockQueue
     private let source: AudioObjectID
     private var tap = AudioObjectID.unknown
     private var aggregate = AudioObjectID.unknown
@@ -27,21 +21,15 @@ final class SystemAudioTap: @unchecked Sendable {
 
     init() {
         source = (try? AudioObjectID.defaultOutput()) ?? .unknown
-        channels = Self.surroundSource == nil ? 2 : 8
-        fifo = ss_block_fifo_create(Int32(channels), Int32(Self.maxBlockFrames), 512)!
-        scratch = .allocate(capacity: Self.maxBlockFrames * channels)
+        queue = BlockQueue(channels: Self.surroundSource == nil ? 2 : 8)
     }
 
-    deinit {
-        stop()
-        ss_block_fifo_destroy(fifo)
-        scratch.deallocate()
-    }
+    deinit { stop() }
 
     /// The Mac's output, if it is a virtual surround device to capture from.
     static var surroundSource: AudioObjectID? {
         guard let device = try? AudioObjectID.defaultOutput(), device.transport == kAudioDeviceTransportTypeVirtual,
-              device.outputChannels() >= 6 else { return nil }
+              device.channels(kAudioObjectPropertyScopeOutput) >= 6 else { return nil }
         return device
     }
 
@@ -88,13 +76,11 @@ final class SystemAudioTap: @unchecked Sendable {
             ]
             try check(AudioHardwareCreateAggregateDevice(settings as CFDictionary, &aggregate), "AudioHardwareCreateAggregateDevice")
 
-            let (fifo, scratch, channels) = (fifo, scratch, channels)
+            let writer = queue.writer
             let order = channels == 2 ? [0, format.mChannelsPerFrame > 1 ? 1 : 0]
                 : Self.channelOrder(labels: source.preferredChannelLabels(), tapChannels: Int(format.mChannelsPerFrame))
             try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate, nil) { _, input, inputTime, _, _ in
-                order.withUnsafeBufferPointer {
-                    Self.ioBlock(input: input, time: inputTime, fifo: fifo, scratch: scratch, channels: channels, order: $0)
-                }
+                order.withUnsafeBufferPointer { writer.push(input, at: inputTime.pointee, order: $0) }
             }, "AudioDeviceCreateIOProcIDWithBlock")
             try check(AudioDeviceStart(aggregate, procID), "AudioDeviceStart(tap)")
         } catch {
@@ -115,13 +101,7 @@ final class SystemAudioTap: @unchecked Sendable {
         tap = .unknown
     }
 
-    /// Consumer side: copies the next captured block (interleaved) into `buffer`, which must hold `maxBlockFrames`.
-    /// Returns (frames, host time of the first frame in ns) or nil when empty.
-    func pop(into buffer: UnsafeMutablePointer<Float>) -> (frames: Int, hostNs: Int64)? {
-        var host: Int64 = 0
-        let n = ss_block_fifo_pop(fifo, &host, buffer, Int32(Self.maxBlockFrames))
-        return n < 0 ? nil : (Int(n), host)
-    }
+    func pop(into buffer: UnsafeMutablePointer<Float>) -> (frames: Int, hostNs: Int64)? { queue.pop(into: buffer) }
 
     /// Which tap channel feeds each of ours, going by the speaker layout set for the device in Audio MIDI Setup.
     /// 5.1 has no back pair, so its surrounds feed both pairs.
@@ -136,31 +116,5 @@ final class SystemAudioTap: @unchecked Sendable {
         let found = wanted.map { $0.lazy.compactMap(labels.firstIndex).first }
         if found.prefix(6).allSatisfy({ $0 != nil }) { return found.map { $0! } }
         return tapChannels >= 8 ? Array(0..<8) : [0, 1, 2, 3, 4, 5, 4, 5]
-    }
-
-    // Runs on the HAL IO thread: no allocation, no locks, no Swift object access.
-    private static func ioBlock(input: UnsafePointer<AudioBufferList>, time: UnsafePointer<AudioTimeStamp>, fifo: OpaquePointer,
-                                scratch: UnsafeMutablePointer<Float>, channels: Int, order: UnsafeBufferPointer<Int>) {
-        guard let hostNs = time.pointee.hostNs else { return }
-        let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
-        guard let first = buffers.first, first.mNumberChannels > 0,
-              let data = first.mData?.assumingMemoryBound(to: Float.self) else { return }
-
-        // One interleaved buffer, or one buffer per channel.
-        let interleaved = buffers.count == 1
-        let stride = interleaved ? Int(first.mNumberChannels) : 1
-        let frames = min(Int(first.mDataByteSize) / (4 * stride), maxBlockFrames)
-        if interleaved, stride == channels, order.indices.allSatisfy({ order[$0] == $0 }) {
-            ss_block_fifo_push(fifo, hostNs, data, Int32(frames))
-            return
-        }
-        for c in 0..<channels {
-            let from = order[c]
-            let samples = interleaved
-                ? (from < stride ? data + from : nil)
-                : (from < buffers.count ? buffers[from].mData?.assumingMemoryBound(to: Float.self) : nil)
-            for f in 0..<frames { scratch[f * channels + c] = samples?[f * stride] ?? 0 }
-        }
-        ss_block_fifo_push(fifo, hostNs, scratch, Int32(frames))
     }
 }

@@ -14,16 +14,19 @@ export function PlayView({ state, send, onOpenLibrary }: { state: UIState; send:
   const press = usePressSpring();
   const volume = useDraft(state.masterVolume, { onChange: (value) => send({ cmd: "masterVolume", value }) });
 
-  const { music, capture } = state;
-  const hasTrack = music.running && !!music.name;
+  const { music, capture, input } = state;
+  // With a sound input, the speakers play a console or TV instead of Music.app.
+  const hasTrack = !input && music.running && !!music.name;
   const streaming = capture.active && capture.levelDb > -55;
-  const musicPlaying = music.running && music.state === "playing";
-  const title = hasTrack ? music.name! : streaming ? "Streaming audio" : "Nothing playing";
+  const musicPlaying = hasTrack && music.state === "playing";
+  const title = hasTrack ? music.name! : input ? input.name : streaming ? "Streaming audio" : "Nothing playing";
   const subtitle = hasTrack
     ? [music.artist, music.album].filter(Boolean).join(" — ")
-    : streaming
-      ? `AirPlay or system audio on ${state.leaderName}`
-      : `AirPlay to ${state.leaderName}, or pick something from your library.`;
+    : input
+      ? `Sound input of ${state.leaderName}`
+      : streaming
+        ? `AirPlay or system audio on ${state.leaderName}`
+        : `AirPlay to ${state.leaderName}, or pick something from your library.`;
   const status = musicPlaying ? "Now playing" : hasTrack ? "Paused" : streaming ? "Live input" : "Idle";
 
   return (
@@ -44,32 +47,34 @@ export function PlayView({ state, send, onOpenLibrary }: { state: UIState; send:
         </div>
       ) : null}
 
-      <div data-reveal className="flex items-center justify-center gap-5">
-        <Button
-          variant="ghost"
-          className="size-12 rounded-full"
-          aria-label="Previous track"
-          onClick={() => send({ cmd: "music", action: "previous" })}
-        >
-          <SkipBack fill="currentColor" className="size-5" />
-        </Button>
-        <Button
-          className="size-16 rounded-full transition-colors active:translate-y-0"
-          aria-label={musicPlaying ? "Pause" : "Play"}
-          onClick={() => send({ cmd: "music", action: "playpause" })}
-          {...press}
-        >
-          {musicPlaying ? <Pause fill="currentColor" className="size-6" /> : <Play fill="currentColor" className="size-6 translate-x-0.5" />}
-        </Button>
-        <Button
-          variant="ghost"
-          className="size-12 rounded-full"
-          aria-label="Next track"
-          onClick={() => send({ cmd: "music", action: "next" })}
-        >
-          <SkipForward fill="currentColor" className="size-5" />
-        </Button>
-      </div>
+      {!input ? (
+        <div data-reveal className="flex items-center justify-center gap-5">
+          <Button
+            variant="ghost"
+            className="size-12 rounded-full"
+            aria-label="Previous track"
+            onClick={() => send({ cmd: "music", action: "previous" })}
+          >
+            <SkipBack fill="currentColor" className="size-5" />
+          </Button>
+          <Button
+            className="size-16 rounded-full transition-colors active:translate-y-0"
+            aria-label={musicPlaying ? "Pause" : "Play"}
+            onClick={() => send({ cmd: "music", action: "playpause" })}
+            {...press}
+          >
+            {musicPlaying ? <Pause fill="currentColor" className="size-6" /> : <Play fill="currentColor" className="size-6 translate-x-0.5" />}
+          </Button>
+          <Button
+            variant="ghost"
+            className="size-12 rounded-full"
+            aria-label="Next track"
+            onClick={() => send({ cmd: "music", action: "next" })}
+          >
+            <SkipForward fill="currentColor" className="size-5" />
+          </Button>
+        </div>
+      ) : null}
 
       <div data-reveal className="flex items-center gap-3 text-muted-foreground">
         <Volume1 aria-hidden className="size-4 shrink-0" />
@@ -78,15 +83,17 @@ export function PlayView({ state, send, onOpenLibrary }: { state: UIState; send:
         <span className="num w-8 text-right text-xs">{Math.round(volume.value[0] * 100)}</span>
       </div>
 
-      <Button
-        data-reveal
-        variant="outline"
-        className="h-11 justify-start gap-2.5 px-3 text-muted-foreground shadow-card"
-        onClick={onOpenLibrary}
-      >
-        <Search aria-hidden />
-        <span className="flex-1 text-left">Search library and playlists</span>
-      </Button>
+      {!input ? (
+        <Button
+          data-reveal
+          variant="outline"
+          className="h-11 justify-start gap-2.5 px-3 text-muted-foreground shadow-card"
+          onClick={onOpenLibrary}
+        >
+          <Search aria-hidden />
+          <span className="flex-1 text-left">Search library and playlists</span>
+        </Button>
+      ) : null}
 
       {capture.error ? (
         <div data-reveal role="alert" className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 rounded-lg border bg-card px-2.5 py-2 text-destructive">

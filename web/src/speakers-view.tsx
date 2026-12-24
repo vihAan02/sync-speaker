@@ -338,6 +338,9 @@ function OutputCard({ state, send }: { state: UIState; send: Send }) {
     onChange: (value) => send({ cmd: "music", action: "volume", value }),
     every: 150,
   });
+  // The chosen one stays listed while it is unplugged.
+  const inputs = [...(state.inputs ?? [])];
+  if (state.input && !inputs.some((input) => input.uid === state.input?.uid)) inputs.push(state.input);
   const captureTone = capture.error ? "text-destructive" : "text-muted-foreground";
 
   return (
@@ -351,7 +354,7 @@ function OutputCard({ state, send }: { state: UIState; send: Send }) {
             ? `Using ${Math.round(state.effectiveLatencyMs)} ms, because the slowest speaker needs that long.`
             : "Higher survives weaker Wi-Fi. Changing it briefly re-syncs playback."}
         >
-          <Slider min={80} max={800} step={10} labels={["Playout latency"]} {...latency} />
+          <Slider min={state.input ? 40 : 80} max={800} step={10} labels={["Playout latency"]} {...latency} />
         </Field>
         {music.running && music.volume != null ? (
           <Field label="Music.app volume" value={Math.round(musicVolume.value[0])}>
@@ -361,14 +364,24 @@ function OutputCard({ state, send }: { state: UIState; send: Send }) {
         <div className="h-px bg-border" />
         <div className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="font-medium">Source</span>
+            <span id="source" className="font-medium">Sound from</span>
             <span className={cn("num text-xs", captureTone)}>
               {capture.error ? "Error" : capture.active ? `${capture.channels > 2 ? "7.1 · " : ""}${fixed(capture.sampleRate / 1000, 1, "kHz")} · ${fixed(capture.levelDb, 0, "dBFS")}` : "Off"}
             </span>
           </div>
+          <Select
+            aria-labelledby="source"
+            value={state.input?.uid ?? ""}
+            onChange={(event) => send({ cmd: "soundInput", device: event.target.value || undefined })}
+          >
+            <option value="">What {state.leaderName} plays</option>
+            {inputs.map((input) => <option key={input.uid} value={input.uid}>{input.name}</option>)}
+          </Select>
           <LevelMeter db={capture.active ? capture.levelDb : -120} />
           <p className={cn("text-xs", captureTone)}>
-            {capture.error ?? (capture.dropped > 0 ? `${capture.dropped} blocks dropped` : "System audio tap on the leader, muted locally.")}
+            {capture.error ?? (capture.dropped > 0 ? `${capture.dropped} blocks dropped`
+              : state.input ? `Played as soon as the speakers can, about ${Math.round(state.effectiveLatencyMs)} ms after it comes in.`
+                : "For a console or a TV’s own apps, connect them with a USB sound adapter or HDMI capture card and pick it here.")}
           </p>
         </div>
       </div>

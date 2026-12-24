@@ -81,8 +81,17 @@ export interface UIState {
     position?: number;
     volume?: number;
   };
+  /** The sound input being played; missing when it is what the Mac plays. */
+  input?: SoundInput;
+  inputs?: SoundInput[];
   capture: { active: boolean; sampleRate: number; channels: number; levelDb: number; dropped: number; error?: string };
   calibration: { status: string; message?: string };
+}
+
+/** Something that a console or TV can be plugged into. */
+export interface SoundInput {
+  uid: string;
+  name: string;
 }
 
 export interface LibraryTrack {
@@ -107,6 +116,7 @@ export interface UICommand {
   band?: number[];
   /** For "addOutput". */
   host?: string;
+  /** Also for "soundInput"; without it, what the Mac plays. */
   device?: string;
 }
 

@@ -52,6 +52,11 @@ extension AudioObjectID {
         return value
     }
 
+    func set<T: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, to value: T) throws {
+        var (address, value) = (Self.address(selector), value)
+        try check(AudioObjectSetPropertyData(self, &address, 0, nil, UInt32(MemoryLayout<T>.size), &value), "set property \(selector)")
+    }
+
     func getString(_ selector: AudioObjectPropertySelector) throws -> String {
         var address = Self.address(selector)
         var value: Unmanaged<CFString>?
@@ -80,10 +85,27 @@ extension AudioObjectID {
     /// Every output a speaker could be on, apart from virtual and combined devices.
     static func outputs() -> [(id: AudioDeviceID, device: OutputDevice)] {
         system.getArray(kAudioHardwarePropertyDevices).compactMap { id in
-            guard id.outputChannels() > 0, let kind = id.speakerKind,
+            guard id.channels(kAudioObjectPropertyScopeOutput) > 0, let kind = id.speakerKind,
                   let uid = try? id.getString(kAudioDevicePropertyDeviceUID) else { return nil }
             return (id, OutputDevice(uid: uid, name: (try? id.getString(kAudioObjectPropertyName)) ?? "Unknown", kind: kind))
         }
+    }
+
+    /// Every input that something can be plugged into. The Mac's own microphone and those of headsets and iPhones would
+    /// only hear the speakers.
+    static func inputs() -> [(id: AudioDeviceID, input: UIState.SoundInput)] {
+        let microphones = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
+                           kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless]
+        return system.getArray(kAudioHardwarePropertyDevices).compactMap { id in
+            guard id.channels(kAudioObjectPropertyScopeInput) > 0, !id.isBuiltInMicrophone, !microphones.contains(id.transport),
+                  let uid = try? id.getString(kAudioDevicePropertyDeviceUID) else { return nil }
+            return (id, UIState.SoundInput(uid: uid, name: (try? id.getString(kAudioObjectPropertyName)) ?? "Unknown"))
+        }
+    }
+
+    private var isBuiltInMicrophone: Bool {
+        transport == kAudioDeviceTransportTypeBuiltIn
+            && (try? get(kAudioDevicePropertyDataSource, scope: kAudioObjectPropertyScopeInput, initial: UInt32(0))) == 0x696d6963 // 'imic'
     }
 
     var transport: UInt32 { (try? get(kAudioDevicePropertyTransportType, initial: UInt32(0))) ?? 0 }
@@ -98,8 +120,8 @@ extension AudioObjectID {
         }
     }
 
-    func outputChannels() -> Int {
-        withVariableProperty(kAudioDevicePropertyStreamConfiguration) { data in
+    func channels(_ scope: AudioObjectPropertyScope) -> Int {
+        withVariableProperty(kAudioDevicePropertyStreamConfiguration, scope) { data in
             UnsafeMutableAudioBufferListPointer(data.assumingMemoryBound(to: AudioBufferList.self))
                 .reduce(0) { $0 + Int($1.mNumberChannels) }
         } ?? 0
@@ -107,7 +129,7 @@ extension AudioObjectID {
 
     /// Which speaker each output channel feeds, as set in Audio MIDI Setup. Empty if the device doesn't say.
     func preferredChannelLabels() -> [AudioChannelLabel] {
-        withVariableProperty(kAudioDevicePropertyPreferredChannelLayout) { data in
+        withVariableProperty(kAudioDevicePropertyPreferredChannelLayout, kAudioObjectPropertyScopeOutput) { data in
             let layout = data.assumingMemoryBound(to: AudioChannelLayout.self)
             guard layout.pointee.mChannelLayoutTag == kAudioChannelLayoutTag_UseChannelDescriptions else { return [] }
             let first = data.advanced(by: MemoryLayout<AudioChannelLayout>.offset(of: \.mChannelDescriptions)!)
@@ -116,10 +138,10 @@ extension AudioObjectID {
         } ?? []
     }
 
-    /// Reads an output property whose size depends on the device.
-    private func withVariableProperty<T>(_ selector: AudioObjectPropertySelector,
+    /// Reads a property whose size depends on the device.
+    private func withVariableProperty<T>(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope,
                                          _ body: (UnsafeMutableRawPointer) -> T) -> T? {
-        var address = Self.address(selector, kAudioObjectPropertyScopeOutput)
+        var address = Self.address(selector, scope)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
         let data = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)

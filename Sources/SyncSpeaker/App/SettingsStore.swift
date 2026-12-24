@@ -30,9 +30,24 @@ final class SettingsStore: Sendable {
         set { self["spatialMode"] = newValue.rawValue }
     }
 
+    /// The sound input the leader plays; nil for what the Mac plays.
+    var soundInput: UIState.SoundInput? {
+        get {
+            let data: Data? = self["soundInput"]
+            return data.flatMap { try? JSONDecoder().decode(UIState.SoundInput.self, from: $0) }
+        }
+        set { self["soundInput"] = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
     var playoutLatencyMs: Double {
         get { self["playoutLatencyMs"] ?? SyncConstants.defaultPlayoutLatencyMs }
         set { self["playoutLatencyMs"] = newValue }
+    }
+
+    /// The same for a sound input, where a picture goes with the sound: by default no longer than the speakers need.
+    var inputLatencyMs: Double {
+        get { self["inputLatencyMs"] ?? SyncConstants.playoutLatencyRangeMs.lowerBound }
+        set { self["inputLatencyMs"] = newValue }
     }
 
     var masterVolume: Double {
