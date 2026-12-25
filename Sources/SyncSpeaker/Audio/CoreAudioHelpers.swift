@@ -91,13 +91,15 @@ extension AudioObjectID {
         }
     }
 
-    /// Every input that something can be plugged into. The Mac's own microphone and those of headsets and iPhones would
-    /// only hear the speakers.
+    /// Every input that something can be plugged into. The Mac's own microphone and those of Bluetooth headsets and
+    /// iPhones would only hear the speakers. Combined devices are left out because the one that `SystemAudioTap` listens
+    /// through is among them.
     static func inputs() -> [(id: AudioDeviceID, input: UIState.SoundInput)] {
-        let microphones = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
-                           kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless]
+        let others = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
+                      kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless,
+                      kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeAutoAggregate]
         return system.getArray(kAudioHardwarePropertyDevices).compactMap { id in
-            guard id.channels(kAudioObjectPropertyScopeInput) > 0, !id.isBuiltInMicrophone, !microphones.contains(id.transport),
+            guard id.channels(kAudioObjectPropertyScopeInput) > 0, !id.isBuiltInMicrophone, !others.contains(id.transport),
                   let uid = try? id.getString(kAudioDevicePropertyDeviceUID) else { return nil }
             return (id, UIState.SoundInput(uid: uid, name: (try? id.getString(kAudioObjectPropertyName)) ?? "Unknown"))
         }
