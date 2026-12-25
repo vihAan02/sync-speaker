@@ -27,19 +27,21 @@ version="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.pl
 ZIP="build/SyncSpeaker-$version.zip"
 rm -f "$ZIP"
 
-ditto -c -k --keepParent "$APP" "$ZIP"
-result="$(xcrun notarytool submit "$ZIP" --keychain-profile "$PROFILE" --wait --output-format json)"
+# Apple gets a copy from elsewhere, so that build/ never holds a zip that isn't ready to hand out.
+upload="$(mktemp -d)"
+trap 'rm -rf "$upload"' EXIT
+ditto -c -k --keepParent "$APP" "$upload/SyncSpeaker.zip"
+result="$(xcrun notarytool submit "$upload/SyncSpeaker.zip" --keychain-profile "$PROFILE" --wait --output-format json)" || true
 if [[ "$(jq -r .status <<< "$result")" != Accepted ]]; then
-  # Not something to hand out.
-  rm -f "$ZIP"
+  id="$(jq -r '.id // empty' <<< "$result")" || true
+  [[ -n "$id" ]] || { echo "It couldn't be sent to Apple." >&2; exit 1 }
   echo "Apple didn't accept it:" >&2
-  xcrun notarytool log "$(jq -r .id <<< "$result")" --keychain-profile "$PROFILE" >&2
+  xcrun notarytool log "$id" --keychain-profile "$PROFILE" >&2
   exit 1
 fi
 
 # With the ticket attached it also opens on a Mac that is offline.
 xcrun stapler staple "$APP"
 spctl --assess --type execute --verbose "$APP"
-rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 echo "Built $ZIP"
