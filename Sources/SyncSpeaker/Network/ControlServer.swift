@@ -105,14 +105,9 @@ private func serveSpeaker(_ leader: LeaderNode, _ inbound: WebSocketInboundStrea
 
     try await withThrowingTaskGroup(of: Void.self) { group in
         defer { group.cancelAll() }
-        group.addTask {
-            for await item in browser.outgoing {
-                switch item {
-                case .audio(let chunk): try await outbound.write(.binary(ByteBuffer(bytes: chunk)))
-                case .message(let message): try await outbound.write(json: message)
-                }
-            }
-        }
+        group.addTask { for await plan in browser.plans { try await outbound.write(json: BrowserMessage.play(plan)) } }
+        group.addTask { for await chirp in browser.chirps { try await outbound.write(json: BrowserMessage.chirp(chirp)) } }
+        group.addTask { for await chunk in browser.audio { try await outbound.write(.binary(ByteBuffer(bytes: chunk))) } }
         while let message = try await messages.next() {
             let t2 = HostClock.nowNs()
             switch decode(message) {
