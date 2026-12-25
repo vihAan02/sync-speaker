@@ -5,6 +5,7 @@ enum LinkFrame {
     enum FrameType: UInt8 {
         case control = 1 // JSON ControlMessage
         case audio = 2   // AudioChunk
+        case heartbeat = 3 // empty
     }
 
     static let prefixSize = 4

@@ -27,8 +27,9 @@ extension LeaderNode {
             .sorted { ($0.output == OutputPlan.main ? 0 : 1, $0.settings.id) < ($1.output == OutputPlan.main ? 0 : 1, $1.settings.id) }
         var problems: [String] = []
         for (index, id) in others.map(\.settings.id).enumerated() {
-            lock.withLock { calibration.message = "Measuring speaker \(id.rawValue) (\(index + 1) of \(others.count))…" }
             do {
+                try await waitUntilInStep(id)
+                lock.withLock { calibration.message = "Measuring speaker \(id.rawValue) (\(index + 1) of \(others.count))…" }
                 // Looked up again, because its timing can change and it can leave while the others are measured.
                 let members = presentMembers
                 guard let member = members.first(where: { $0.settings.id == id }) else { throw AudioError("disconnected") }
@@ -45,6 +46,17 @@ extension LeaderNode {
         }
         guard problems.isEmpty else { return .init(status: "failed", message: problems.joined(separator: "\n")) }
         return .init(status: "done", message: others.count == 1 ? "1 speaker lined up" : "\(others.count) speakers lined up")
+    }
+
+    /// What a clock that is still settling is off by would end up in the speaker's timing, and stay there.
+    private func waitUntilInStep(_ id: SpeakerID) async throws {
+        for _ in 0..<80 {
+            guard let host = presentMembers.first(where: { $0.settings.id == id })?.host else { throw AudioError("disconnected") }
+            if host === local || host.status?.clock.isSettled == true { return }
+            lock.withLock { calibration.message = "Waiting for speaker \(id.rawValue) to get in step…" }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw AudioError("not in step with the leader yet, try again in a minute")
     }
 
     /// How late `member` plays compared with the leader's speaker. Other Macs listen too, which cancels out the distance.

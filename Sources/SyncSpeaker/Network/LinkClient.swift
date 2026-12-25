@@ -44,7 +44,6 @@ final class LinkClient: @unchecked Sendable {
     private static let settleSeconds = 1.5
     /// How long both links stay open in a handover, so that no audio on its way is lost.
     private static let handoverOverlapSeconds = 0.5
-    private static let handoverTimeoutSeconds = 10.0
     private static let handoverRetrySeconds = 30.0
 
     private let queue = DispatchQueue(label: "syncspeaker.link.client", qos: .userInteractive)
@@ -233,7 +232,7 @@ final class LinkClient: @unchecked Sendable {
         candidate = nil
         stopBrowsing()
         onLeader?(nil)
-        state = .searching(savedLeader)
+        state = fixedHost.map { .connecting($0) } ?? .searching(savedLeader)
         queue.asyncAfter(deadline: .now() + 2) { self.connectNext() }
     }
 
@@ -254,11 +253,8 @@ final class LinkClient: @unchecked Sendable {
         guard running, candidate == nil, let link, link.isDirect, let match = found.first else { return }
         let candidate = makeLink(to: match.endpoint, label: match.leader.name, peerToPeer: false)
         self.candidate = candidate
+        // This fails when the network shows the leader but blocks connections to it.
         candidate.start()
-        // The network may show the leader but still block connections to it.
-        queue.asyncAfter(deadline: .now() + Self.handoverTimeoutSeconds) {
-            if self.candidate === candidate { candidate.cancel() }
-        }
     }
 
     private func handOver(to link: LinkConnection, label: String) {

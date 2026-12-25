@@ -63,6 +63,42 @@ struct TestRNG: RandomNumberGenerator {
         #expect(abs(Double(map.toCluster(probe) - leader(probe))) < 250_000)
     }
 
+    /// Runs exchanges over a link where each way takes `delayMs(seconds)` plus queueing, and returns the worst error in ms
+    /// from 10 s on. The follower's clock stands still for `sleepNs` after a minute.
+    func worstError(seconds: Int, seed: UInt64, sleepNs: Int64 = 0, ignoring: Range<Int> = 0..<0, delayMs: (Int) -> Double) -> Double {
+        var rng = TestRNG(state: seed)
+        var estimator = ClockEstimator()
+        var worst = 0.0
+        for step in 0..<seconds * 10 {
+            func way() -> Int64 { Int64((delayMs(step / 10) - log(Double.random(in: Double.ulpOfOne..<1, using: &rng))) * 1e6) }
+            let leaderNs = { (local: Int64) in local + local / 25_000 + (step >= 600 ? sleepNs : 0) } // 40 ppm
+            let t1 = Int64(step) * 100_000_000, out = way(), back = way()
+            let t2 = leaderNs(t1 + out)
+            estimator.add(.init(t1: t1, t2: t2, t3: t2, t4: t1 + out + back))
+            if step >= 100, !ignoring.contains(step), let map = estimator.map {
+                worst = max(worst, abs(Double(map.toCluster(t1) - leaderNs(t1))) / 1e6)
+            }
+        }
+        return worst
+    }
+
+    /// It must not go on trusting the few fast exchanges from before.
+    @Test(arguments: [1, 7, 42, 1234, 9999] as [UInt64])
+    func keepsUpWhenTheNetworkBecomesSlower(seed: UInt64) {
+        #expect(worstError(seconds: 300, seed: seed) { $0 < 10 ? 1.2 : 4 } < 1.5)
+        #expect(worstError(seconds: 400, seed: seed) { $0 < 200 ? 1.2 : 4 } < 1)
+    }
+
+    @Test func ignoresACongestedMinute() {
+        #expect(worstError(seconds: 400, seed: 42) { (200..<260).contains($0) ? 8 : 1.2 } < 0.5)
+    }
+
+    /// The clock of a sleeping Mac stands still. Half a second after waking up, everything is back to normal.
+    @Test(arguments: [30_000_000_000, 50_000_000, -30_000_000_000] as [Int64])
+    func startsOverAfterSleep(sleepNs: Int64) {
+        #expect(worstError(seconds: 120, seed: 42, sleepNs: sleepNs, ignoring: 600..<605) { _ in 1.2 } < 4)
+    }
+
     @Test func mapRoundTrips() {
         let map = ClockMap(localRefNs: 1_000, clusterRefNs: 9_000_000, rate: 1.00005)
         let local: Int64 = 777_777_777_777
