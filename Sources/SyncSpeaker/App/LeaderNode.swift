@@ -42,7 +42,8 @@ final class LeaderNode: Node, @unchecked Sendable {
     private var pose: ListenerPose?
     private var poseReceivedNs: Int64 = 0
     private var phoneLocked = false
-    private var phoneConnected = false
+    /// How many iPhones have the app open.
+    private var phones = 0
     private var mapMode = false
     /// The setting `latencyMs` was worked out from.
     private var followedSetting = 0.0
@@ -298,7 +299,7 @@ final class LeaderNode: Node, @unchecked Sendable {
                 head: plan.head,
                 forward: plan.facing,
                 locked: phoneLocked,
-                tracking: phoneConnected ? (pose?.tracking.rawValue ?? "waiting") : "disconnected",
+                tracking: phones > 0 ? (pose?.tracking.rawValue ?? "waiting") : "disconnected",
                 poseAgeMs: pose == nil ? nil : Double(HostClock.nowNs() - poseReceivedNs) / 1e6,
                 anchored: anchored)
             capture.error = capture.error ?? networkProblem ?? serverError
@@ -419,9 +420,9 @@ final class LeaderNode: Node, @unchecked Sendable {
 
     func setPhoneConnected(_ connected: Bool) {
         lock.withLock {
-            phoneConnected = connected
+            phones += connected ? 1 : -1
             // Nobody is left to end it.
-            if !connected { mapMode = false }
+            if phones == 0 { mapMode = false }
         }
     }
 
