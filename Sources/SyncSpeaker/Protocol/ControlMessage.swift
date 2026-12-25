@@ -26,6 +26,9 @@ struct ClockStats: Codable, Equatable {
     var rttMs = 0.0
     var skewPpm = 0.0
     var samples = 0
+
+    /// Good enough to measure by. A new clock map takes about 15 s to get there.
+    var isSettled: Bool { samples >= 12 }
 }
 
 struct PlayoutStats: Codable, Equatable {

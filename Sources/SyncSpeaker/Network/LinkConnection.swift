@@ -17,6 +17,16 @@ final class LinkConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var pendingBytes = 0
     private var closed = false
+    // Touched only on `queue`.
+    private var heartbeat: DispatchSourceTimer?
+    private var hasHeartbeat = false
+    private var heardNs: Int64 = 0
+
+    /// How long to keep trying to connect.
+    private static let connectSeconds = 10.0
+    /// Both ends send a heartbeat every second. After this long without hearing anything, the other end is gone, which
+    /// TCP by itself can take minutes to notice.
+    private static let silenceNs: Int64 = 6_000_000_000
 
     /// Audio frames are skipped while this many bytes are still unsent (receiver zero-fills the gap).
     static let audioBackpressureBytes = 1_500_000
@@ -45,14 +55,29 @@ final class LinkConnection: @unchecked Sendable {
             switch state {
             case .ready:
                 self.onEvent(self, .ready)
+                self.startHeartbeat()
                 self.readPrefix()
-            case .failed, .cancelled, .waiting:
+            case .failed, .cancelled, .waiting(.posix(.ECONNREFUSED)):
                 self.finish()
             default:
+                // Also while waiting: a network that is still coming up needs a moment.
                 break
             }
         }
         connection.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + Self.connectSeconds) { [weak self] in
+            guard let self, self.connection.state != .ready else { return }
+            self.finish()
+        }
+    }
+
+    private func startHeartbeat() {
+        heartbeat = repeatingTimer(every: 1, on: queue) { [weak self] in
+            guard let self else { return }
+            // An older version doesn't send any, so this counts from the first one.
+            if self.hasHeartbeat, HostClock.nowNs() - self.heardNs > Self.silenceNs { return self.finish() }
+            self.write(.heartbeat, Data())
+        }
     }
 
     func cancel() {
@@ -102,6 +127,7 @@ final class LinkConnection: @unchecked Sendable {
             return !closed
         }
         guard first else { return }
+        queue.async { self.heartbeat?.cancel() }
         connection.cancel()
         onEvent(self, .closed)
     }
@@ -110,6 +136,7 @@ final class LinkConnection: @unchecked Sendable {
         connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] data, _, _, error in
             guard let self else { return }
             guard error == nil, let data, data.count == count else { return self.finish() }
+            self.heardNs = HostClock.nowNs()
             body(self, data)
         }
     }
@@ -126,6 +153,8 @@ final class LinkConnection: @unchecked Sendable {
                     }
                 case .audio:
                     link.onEvent(link, .audio(payload))
+                case .heartbeat:
+                    link.hasHeartbeat = true
                 case nil:
                     break
                 }

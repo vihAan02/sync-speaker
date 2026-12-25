@@ -36,6 +36,8 @@ struct ClockMap: Equatable {
 /// Every `blockSize` exchanges, the one with the smallest round trip becomes a "good" sample (its path
 /// asymmetry is the least polluted by queueing). Offset and skew come from a round-trip-weighted
 /// least-squares line through the last `historySize` good samples, after rejecting outliers.
+///
+/// It starts over when the map is wrong beyond doubt: a clock stands still while its Mac sleeps.
 struct ClockEstimator {
     struct Exchange {
         var t1: Int64, t2: Int64, t3: Int64, t4: Int64
@@ -53,9 +55,12 @@ struct ClockEstimator {
     }
 
     static let blockSize = 16
+    private static let firstBlockSize = 4
     static let historySize = 96
     private var block: [Exchange] = []
     private var good: [GoodSample] = []
+    /// The latest exchanges, if none of them fits the map.
+    private var misfits: [Exchange] = []
     private(set) var map: ClockMap?
     private(set) var stats = ClockStats()
 
@@ -63,9 +68,18 @@ struct ClockEstimator {
     @discardableResult
     mutating func add(_ exchange: Exchange) -> Bool {
         guard exchange.roundTrip >= 0 else { return false }
+        if let map, !Self.fits(exchange, map) {
+            misfits.append(exchange)
+            guard misfits.count == Self.firstBlockSize else { return false }
+            let latest = misfits
+            self = ClockEstimator()
+            latest.forEach { add($0) }
+            return true
+        }
+        misfits.removeAll()
         block.append(exchange)
         // Bootstrap quickly: until we have a few good samples, promote smaller blocks.
-        let needed = good.count < 4 ? max(2, Self.blockSize / 4) : Self.blockSize
+        let needed = good.count < 4 ? Self.firstBlockSize : Self.blockSize
         guard block.count >= needed else { return false }
         let best = block.min { $0.roundTrip < $1.roundTrip }!
         block.removeAll(keepingCapacity: true)
@@ -75,15 +89,15 @@ struct ClockEstimator {
         return true
     }
 
+    /// The two directions of an exchange can take different times, but its offset is never off by more than half the
+    /// round trip. Allows 1 ms for the map itself.
+    private static func fits(_ exchange: Exchange, _ map: ClockMap) -> Bool {
+        let expected = Double(map.toCluster(exchange.localMidpoint) - exchange.localMidpoint)
+        return abs(exchange.offset - expected) <= Double(exchange.roundTrip) / 2 + 1_000_000
+    }
+
     private mutating func refit() {
         var samples = good
-        // Reject samples whose round trip is far above the recent minimum (congestion episodes).
-        if let minRTT = samples.map(\.roundTrip).min(), samples.count >= 8 {
-            let limit = Double(minRTT) * 2 + 2_000_000
-            let kept = samples.filter { Double($0.roundTrip) <= limit }
-            if kept.count >= 4 { samples = kept }
-        }
-
         var fit = Self.lineFit(samples)
         if samples.count >= 8 {
             // One pass of residual-based outlier rejection.
@@ -125,7 +139,8 @@ struct ClockEstimator {
     }
 
     /// Weighted least squares. A sample's worst-case path asymmetry is bounded by its round trip, so
-    /// samples near the minimum round trip get most of the weight.
+    /// samples near the minimum round trip get most of the weight. Slow ones still count: they are all there is
+    /// when the network has become slower for good.
     static func lineFit(_ samples: [GoodSample]) -> Line {
         let origin = samples.first!.local
         let minRTT = Double(samples.map(\.roundTrip).min()!)

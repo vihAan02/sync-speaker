@@ -38,7 +38,8 @@ enum MicRecorder {
         try check(AudioDeviceStart(device, procID), "AudioDeviceStart(input)")
         defer { AudioDeviceStop(device, procID) }
 
-        let deadline = startHostNs + Int64((seconds + 2) * 1e9)
+        // It never has to start more than a few seconds from now. With a wrong clock it would wait for days.
+        let deadline = min(startHostNs, HostClock.nowNs() + 10_000_000_000) + Int64((seconds + 2) * 1e9)
         while window.count.load(ordering: .acquiring) < window.samples.count {
             if HostClock.nowNs() > deadline {
                 throw AudioError("Microphone recording timed out (is microphone access granted?)")
