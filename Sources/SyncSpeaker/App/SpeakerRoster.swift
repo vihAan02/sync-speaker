@@ -24,20 +24,26 @@ struct SpeakerRoster {
     /// Timing for the second speaker, carried over from an older version.
     var legacyTrim: Double?
 
+    /// Host IDs of the devices that are here now. Their letters are never given to another speaker.
+    var connected: Set<String> = []
+
     init(known: [String: SpeakerSettings], legacyTrim: Double? = nil) {
-        self.known = known
+        // An earlier version could save "?" as the letter of several speakers.
+        self.known = known.filter { SpeakerID.all.contains($0.value.id) }
         self.legacyTrim = legacyTrim
     }
 
     static func key(host: String, output: String) -> String { "\(host)/\(output)" }
 
-    /// The outputs in use on a device: the main one, then those the user added.
+    /// The outputs in use on a device: the main one, then those the user added. None if every letter is taken by a
+    /// speaker that is here.
     mutating func outputs(of host: String) -> [(output: String, settings: SpeakerSettings)] {
         let main = Self.key(host: host, output: OutputPlan.main)
         if known[main] == nil { add(main) }
+        guard let mainSettings = known[main] else { return [] }
         let prefix = Self.key(host: host, output: "")
         let added = known.filter { $0.key.hasPrefix(prefix) && $0.key != main }.sorted { $0.value.id < $1.value.id }
-        return [(OutputPlan.main, known[main]!)] + added.map { (String($0.key.dropFirst(prefix.count)), $0.value) }
+        return [(OutputPlan.main, mainSettings)] + added.map { (String($0.key.dropFirst(prefix.count)), $0.value) }
     }
 
     /// Starts using another output of a device. The main output then stays on the device it is on now, so that the two
@@ -66,7 +72,7 @@ struct SpeakerRoster {
 
     private mutating func add(_ key: String) {
         let used = Set(known.values.map(\.id))
-        let free = SpeakerID.all.first { !used.contains($0) } ?? recycled()
+        guard let free = SpeakerID.all.first(where: { !used.contains($0) }) ?? recycled() else { return }
         known[key] = SpeakerSettings(id: free)
         if free == .b, let trim = legacyTrim {
             known[key]?.trimSeconds = trim
@@ -74,13 +80,11 @@ struct SpeakerRoster {
         }
     }
 
-    /// Letters currently in use, which must not be handed to a new speaker.
-    var active: Set<SpeakerID> = []
-
-    /// All 26 letters are taken: reuse one from a speaker that isn't here.
-    private mutating func recycled() -> SpeakerID {
-        let gone = known.filter { !active.contains($0.value.id) }.max { $0.value.id < $1.value.id }
-        guard let gone else { return SpeakerID(rawValue: "?") }
+    /// All 26 letters are taken: takes one from a speaker that isn't here.
+    private mutating func recycled() -> SpeakerID? {
+        let gone = known.filter { entry in !connected.contains { entry.key.hasPrefix(Self.key(host: $0, output: "")) } }
+            .max { $0.value.id < $1.value.id }
+        guard let gone else { return nil }
         known[gone.key] = nil
         return gone.value.id
     }
